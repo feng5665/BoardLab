@@ -1,0 +1,157 @@
+/* SPDX-License-Identifier: MIT */
+body.armMode {
+  color-scheme: light;
+}
+.armMode #amp {
+  color: #75899b;
+}
+.armMode .keys small,
+.armMode .keys > span {
+  display: none;
+}
+.armMode #keys button {
+  font: 600 14px 'Microsoft YaHei UI';
+  background: #f4f9fb;
+  color: #235373;
+}
+.armMode #keys button.active {
+  background: #beeee3;
+}
+.armMode .tabs {
+  padding: 0 5px;
+}
+.armMode .tabs button {
+  padding: 0 6px;
+  font-size: 13px;
+}
+.armMode .stage {
+  background:
+    radial-gradient(ellipse at center, #eff7f9, transparent 72%),
+    radial-gradient(#d5e4e9 0.9px, transparent 1px) 0 0/20px 20px,
+    #fafcfe;
+}
+#play {
+  text-align: center;
+}
+#play strong {
+  font-size: 17px;
+  color: #126e73;
+}
+#glass {
+  position: relative;
+  width: fit-content;
+  margin: 10px auto;
+  border: 1px solid #d8e6ed;
+  padding: 7px;
+  border-radius: 9px;
+  background: white;
+  box-shadow: 0 5px 13px #1857790f;
+}
+#glass:after {
+  content: attr(data-off);
+  position: absolute;
+  top: 45%;
+  left: 0;
+  width: 100%;
+  color: #567782;
+  font-weight: 600;
+  pointer-events: none;
+}
+#panel {
+  display: block;
+  cursor: zoom-in;
+  width: min(30vh, 285px);
+  image-rendering: pixelated;
+}
+#chipstat {
+  color: #496377;
+  min-height: 18px;
+  font: 13px Consolas;
+}
+#quick {
+  margin: 9px auto;
+  width: 100%;
+  height: 40px;
+  font-weight: bold;
+}
+#play small {
+  display: block;
+}
+.mount {
+  justify-content: center;
+  margin: 11px 0 6px;
+}
+.mount button {
+  font-size: 13px;
+  padding: 0 9px;
+}
+#armDock {
+  flex: 0 0 35vh;
+  overflow: auto;
+  margin: 0 16px 6px;
+  background: white;
+  border: 1px solid #d6e2eb;
+  border-radius: 10px;
+}
+#armDock > .row {
+  padding: 8px 13px;
+  background: #f5f9fc;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#armDock button,
+#armDock select {
+  font-size: 13px;
+  height: 30px;
+  padding: 0 8px;
+}
+.armSplit {
+  display: grid;
+  grid-template-columns: 45% 26% 29%;
+  padding: 10px 14px;
+  min-height: 185px;
+}
+#codeArm {
+  resize: vertical;
+  width: 100%;
+  height: 22vh;
+  border: 1px solid #cadbe4;
+  font: 14px/19px Consolas;
+  color: #164661;
+  background: #f8fcfe;
+  padding: 10px;
+}
+#armDock pre,
+#cmdArm {
+  margin: 0 0 0 10px;
+  max-height: 26vh;
+  overflow: auto;
+  font: 13px/1.55 Consolas;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#wave,
+#cursorArm {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+}
+#bytesArm {
+  font: 13px/1.45 Consolas;
+  white-space: pre-wrap;
+}
+@media (max-height: 850px) {
+  #panel {
+    width: 24vh;
+  }
+  #glass {
+    margin: 5px auto;
+  }
+  #play .mount {
+    margin: 4px;
+  }
+  #quick {
+    height: 34px;
+    margin: 6px auto;
+  }
+}

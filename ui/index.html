@@ -1,0 +1,263 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BoardLab</title>
+    <link rel="stylesheet" href="main.css" />
+    <link rel="stylesheet" href="debug.css" />
+    <link rel="stylesheet" href="arm.css" />
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="icon" href="logo.svg" />
+    <script type="importmap">
+      { "imports": { "three": "./three.module.min.js" } }
+    </script>
+  </head>
+  <body class="empty">
+    <header>
+      <img src="logo.svg" /><strong>BoardLab <sup>3.1</sup></strong
+      ><span class="divide"></span>
+      <select id="projects" aria-label="切换工程"></select>
+      <select id="boards" aria-label="选择板"></select>
+      <button id="reload" title="重新加载" data-icon="reload"></button
+      ><button id="report" data-icon="file">导入报告</button><i></i>
+      <div class="routing">
+        <select id="sink" aria-label="输出设备">
+          <option>选择输出设备</option></select
+        ><span id="route"></span>
+      </div>
+      <div class="audioBox" role="group" aria-label="声音控制">
+        <button id="audio" aria-pressed="false" title="当前已静音，点击开启声音">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9h4l5-4v14l-5-4H3z" />
+            <path class="waves" d="M16 8q4 4 0 8 M19 5q7 7 0 14" />
+            <path class="slash" d="M3 3l18 18" /></svg
+          ><span id="soundLabel">已静音</span>
+        </button>
+        <input
+          type="range"
+          id="volume"
+          min="0"
+          max="1"
+          step=".01"
+          value=".08"
+          aria-label="音量"
+          title="音量 8%"
+        />
+        <button id="trySound" title="开启声音并播放短测试音，无需上电">试音</button>
+      </div>
+      <button id="import" class="primary" data-icon="folder">打开工程</button>
+    </header>
+    <section id="start">
+      <div class="start-top">
+        <img src="logo.svg" alt="" /><strong>BoardLab</strong><sup>3.1</sup><i></i>
+        <button id="docs">使用文档</button><button id="settings">设置</button
+        ><button id="about">关于 BoardLab</button>
+      </div>
+      <div class="inactive">
+        <button disabled data-icon="power">上电</button><button disabled>暂停</button
+        ><button disabled>单步</button><b></b>打开工程后可设置电源与仿真参数
+      </div>
+      <div class="desk">
+        <article>
+          <img src="logo.svg" alt="" />
+          <h1>打开本地工程</h1>
+          <p>在三维视图中检查电路板，连接虚拟仪器并调试固件。</p>
+          <div class="actions">
+            <button class="primary" data-icon="file" id="openProject">打开工程</button>
+            <button data-icon="folder" id="openFolder">打开文件夹</button>
+            <button data-icon="cube" id="openPCB">导入 PCB</button>
+          </div>
+          <div class="formats">嘉立创 EDA 专业版　·　EPRJ3 / EPCB2 / ZIP　·　Gerber 几何预览</div>
+        </article>
+      </div>
+      <div class="status"><span>未打开工程</span><i></i>仅在本机处理　 ·　 原工程只读</div>
+    </section>
+    <main>
+      <section id="left">
+        <div id="workspace">
+          <div class="bar">
+            <button id="debug">固件与调试</button>
+            <div class="group">
+              <button data-view="home" class="active" data-icon="cube">立体</button
+              ><button data-view="front">元件面</button><button data-view="back">焊接面</button>
+            </div>
+            <button id="bare">裸板</button><button id="ghost">透视</button
+            ><select id="inspect3" aria-label="局部检查">
+              <option value="">局部检查</option>
+              <option value="chip">核心板</option>
+              <option value="screen">彩屏</option>
+              <option value="rear">屏背与支柱</option>
+              <option value="buttons">轻触开关</option>
+              <option value="joint">焊点</option></select
+            ><i></i
+            ><input
+              id="find"
+              type="search"
+              list="refs"
+              placeholder="搜索位号"
+              autocomplete="off"
+            /><datalist id="refs"></datalist><button id="home" title="复位视角" data-icon="fit"></button>
+          </div>
+          <div class="stage">
+            <div id="view"></div>
+            <div id="stats"></div>
+            <div id="tooltip"></div>
+            <div class="zooms"><button id="plus">＋</button><button id="minus">－</button></div>
+          </div>
+          <div class="bottom">
+            <span id="target">拖动旋转 · 右键平移 · 滚轮缩放</span><i></i><span id="nettag"></span>
+          </div>
+        </div>
+        <section class="keys">
+          <span>按键</span>
+          <div id="keys"></div>
+          <i></i><small>按住操作 · 支持多键</small>
+        </section>
+      </section>
+      <aside>
+        <section class="power">
+          <div class="row">
+            <strong>直流电源</strong><button id="supply" class="link">设置接线</button><i></i
+            ><button id="power" data-icon="power">上电</button>
+          </div>
+          <div class="row numbers">
+            <div>
+              <input type="number" min=".1" max="30" step=".5" id="volts" aria-label="电源电压" /> V
+            </div>
+            <div><b id="amp">—</b> mA</div>
+            <button id="pause">暂停</button><button id="cold" title="复位 STM32">复位</button
+            ><button id="step" title="单步 2 微秒">单步</button>
+          </div>
+          <small id="rails"></small>
+          <div id="warn"></div>
+        </section>
+        <section class="tools">
+          <div class="tabs">
+            <button hidden data-tab="play">彩屏</button
+            ><button data-tab="meters" class="active">测量</button
+            ><button data-tab="part">器件与模型</button><button data-tab="fault">故障实验</button>
+          </div>
+          <div class="scroll">
+            <div id="play" hidden></div>
+            <div id="meters">
+              <div class="row">
+                <strong>万用表</strong><i></i
+                ><select id="mode">
+                  <option>直流电压</option>
+                  <option>断电通断</option>
+                </select>
+              </div>
+              <div class="screen"><span id="reading">—</span> <span id="unit">V</span></div>
+              <div class="pair">
+                <button class="probe red" data-probe="0">＋</button
+                ><select id="m0" aria-label="红表笔"></select
+                ><button class="probe black" data-probe="1">−</button
+                ><select id="m1" aria-label="黑表笔"></select>
+              </div>
+              <small id="relation"></small>
+              <hr />
+              <div class="row">
+                <strong>双通道示波器</strong><i></i><button id="freeze" class="link">冻结</button
+                ><button id="csv" data-icon="download">CSV</button>
+              </div>
+              <div class="pair">
+                <button class="probe blue" data-probe="2">A</button
+                ><select id="m2" aria-label="通道 A"></select
+                ><button class="probe amber" data-probe="3">B</button
+                ><select id="m3" aria-label="通道 B"></select>
+              </div>
+              <canvas width="720" height="280" id="scope"></canvas>
+              <div class="row">
+                <span id="freq"></span><i></i
+                ><select id="span">
+                  <option value="500">100 µs / 格</option>
+                  <option value="1000">200 µs / 格</option>
+                  <option value="2500">500 µs / 格</option>
+                  <option value="5000">1 ms / 格</option>
+                </select>
+              </div>
+              <small id="cursor">移动游标读取瞬时值</small
+              ><small id="hint">点表笔或通道字母，再点三维焊盘</small>
+            </div>
+            <div id="part" hidden>
+              <div class="row">
+                <strong>器件检查</strong><i></i
+                ><select id="ref"></select>
+              </div>
+              <div id="summary"></div>
+              <div id="pinlist"></div>
+              <hr />
+              <strong>可复用模型映射</strong><small>相同型号、封装及标称值共用，保存后重新载入</small>
+              <label
+                ><input type="checkbox" id="instance" />仅此板此位号（相同排针接不同模块时勾选）</label
+              ><label>电气模型<select id="etype"></select></label
+              ><label>三维外形<select id="shape"></select></label>
+              <details>
+                <summary>静态 GLB 外壳</summary>
+                <small>只用于静态器件，单个文件限 1 MB。模型居中、底面贴板。</small
+                ><input id="glb" type="file" accept=".glb" /><label
+                  >模型宽度 mm<input id="glbw" type="number" min=".1" step=".1" value="6" /></label
+                ><label>旋转角度 °<input id="glba" type="number" value="0" /></label
+                ><label><input id="noglb" type="checkbox" />清除外部模型</label>
+              </details>
+              <label>器件参数<input id="value" /></label><label>引脚顺序<input id="order" /></label
+              ><small id="role"></small>
+              <div class="row">
+                <button id="map" class="primary">保存映射</button><button id="unmap">恢复自动</button
+                ><button id="modelExport">导出库</button><button id="modelImport">载入</button
+                ><input type="file" accept=".json" hidden id="libfile" />
+              </div>
+            </div>
+            <div id="fault" hidden>
+              <strong>仿真副本</strong><small>保留储能与锁存。测试新输入前请复位。</small>
+              <label
+                >实验<select id="op">
+                  <option value="open">断开引脚</option>
+                  <option value="short">焊盘连锡</option>
+                  <option value="flip">反接二极管</option>
+                  <option value="value">修改阻容值</option>
+                </select></label
+              >
+              <label>目标<select id="fa"></select></label
+              ><label id="second" hidden>连到<select id="fb"></select></label
+              ><label id="editval" hidden>新参数<input id="newval" value="1k" /></label>
+              <div class="row">
+                <button id="apply" class="primary">应用改动</button><button id="undo">撤销</button
+                ><button id="restore">全部恢复</button>
+              </div>
+              <hr />
+              <strong>当前改动</strong>
+              <div id="history"></div>
+              <hr />
+              <strong>观测</strong>
+              <div id="live"></div>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </main>
+    <section id="armDock" hidden></section>
+    <section id="dock" hidden></section>
+    <footer>
+      <span id="state">未打开工程</span><span id="time"></span><i></i
+      ><span id="accuracy">混合瞬态 · 2 µs / 步</span
+      ><select id="speed" aria-label="时间倍率">
+        <option value=".05">0.05 ×</option>
+        <option value=".01">0.01 ×</option>
+        <option value=".1">0.1 ×</option>
+        <option value=".25">0.25 ×</option>
+        <option value="1">1 × 目标</option></select
+      ><button id="help">使用帮助</button>
+    </footer>
+    <input type="file" accept=".zip" id="zipfile" hidden />
+    <dialog id="modal">
+      <div class="row"><strong id="title"></strong><i></i><button id="close">关闭</button></div>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" hidden></div>
+    <script type="module" src="app.mjs"></script>
+  </body>
+</html>

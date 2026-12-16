@@ -1,0 +1,242 @@
+/* SPDX-License-Identifier: MIT */
+#dock {
+  margin: 0 16px 8px;
+  border: 1px solid #cedbe5;
+  border-radius: 12px;
+  background: white;
+  overflow: auto;
+  flex: 0 0 clamp(288px, 35vh, 385px);
+  font-size: 13px;
+}
+#dock.tall {
+  flex-basis: 63vh;
+}
+#dock button,
+#dock input,
+#dock select {
+  height: 29px;
+  font-size: 13px;
+  padding: 0 9px;
+}
+#dock > .row {
+  padding: 7px 13px;
+  background: #f5f9fb;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+#dock .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#dock section {
+  display: grid;
+  grid-template-columns: minmax(340px, 1.35fr) minmax(280px, 1fr) minmax(255px, 1fr);
+  padding: 12px 16px;
+  gap: 16px;
+}
+#dock section > div {
+  min-width: 0;
+}
+#dock pre,
+#source {
+  background: #f8fbfd;
+  border: 1px solid #d8e4ed;
+  border-radius: 7px;
+  padding: 8px;
+  margin: 7px 0 0;
+  font:
+    13px/1.45 Consolas,
+    'Microsoft YaHei UI';
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: #1c4057;
+}
+#source {
+  width: 100%;
+  height: clamp(138px, 18vh, 245px);
+  resize: vertical;
+  white-space: pre;
+  tab-size: 2;
+}
+#dock.tall #source {
+  height: 39vh;
+}
+#dock pre {
+  height: 108px;
+}
+#dock label {
+  margin: 7px 0;
+}
+#dock small {
+  margin: 4px 0;
+  color: #476578;
+}
+#dock #uart {
+  height: 54px;
+  color: #006159;
+}
+#dock #core {
+  height: 112px;
+}
+#dock #events {
+  height: 175px;
+}
+#dock.tall #events {
+  height: 40vh;
+}
+#dock #logic {
+  grid-template-columns: 1.65fr 1fr;
+}
+#dock canvas {
+  display: block;
+  background: #f5fafc;
+  margin-top: 8px;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+#analyzer {
+  height: 160px;
+  cursor: crosshair;
+}
+#dock.tall #analyzer {
+  height: 38vh;
+}
+#dock #monitor {
+  max-width: 360px;
+  cursor: zoom-in;
+  image-rendering: pixelated;
+}
+#dock.tall #monitor {
+  max-width: none;
+}
+#dock #wiring {
+  grid-template-columns: 1fr 1.25fr 1fr;
+}
+#dock #physical {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+#dock strong {
+  font-size: 14px;
+}
+#dock .risk {
+  color: #a4421b;
+  background: #fff7f0;
+  border-color: #efcdb7;
+}
+#dock #hwlog {
+  height: 180px;
+}
+#dock #runstate {
+  color: #056963;
+  max-width: 235px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#dock #pinmap {
+  height: 145px;
+}
+#dock input[type='range'] {
+  max-width: 220px;
+}
+#dock #motionText {
+  height: 53px;
+}
+#dock #buildLog {
+  height: 118px;
+}
+#dock.tall #buildLog,
+#dock.tall #pinmap,
+#dock.tall #hwlog {
+  height: 33vh;
+}
+#dock .mini {
+  width: 79px;
+}
+#dock #targetChip {
+  max-width: 146px;
+}
+#dock .switch {
+  border: 1px solid transparent;
+  background: transparent;
+}
+#dock .switch.active {
+  background: #dbf4ec;
+  color: #006254;
+}
+#dock #statusline {
+  font: 13px Consolas;
+  color: #00675f;
+}
+@media (max-height: 800px) {
+  #dock {
+    flex-basis: 275px;
+    margin-bottom: 3px;
+  }
+  #dock section {
+    padding: 8px 12px;
+  }
+  #dock.tall {
+    flex-basis: 55vh;
+  }
+  body:has(#dock:not([hidden])) .keys {
+    padding: 4px 10px;
+  }
+}
+@media (max-width: 1160px) {
+  #dock > .row {
+    gap: 4px;
+    padding: 6px;
+  }
+  #dock button,
+  #dock select {
+    padding: 0 5px;
+  }
+  #runstate {
+    display: none;
+  }
+}
+
+@media (max-height: 820px) {
+  #dock #core {
+    height: 94px;
+  }
+  #dock #uart {
+    height: 44px;
+  }
+  #dock #source {
+    height: 126px;
+  }
+  #dock.tall #source {
+    height: 32vh;
+  }
+  #dock #monitor {
+    max-width: 308px;
+  }
+  #dock #motionText {
+    margin: 0;
+    height: 48px;
+  }
+  #dock #wiring label {
+    margin: 1px;
+  }
+  #dock #wiring small {
+    font-size: 11px;
+  }
+  #dock #pinmap {
+    height: 100px;
+  }
+  #dock #events {
+    height: 152px;
+  }
+  #analyzer {
+    height: 140px;
+  }
+}
+#hwfile {
+  overflow-wrap: anywhere;
+}

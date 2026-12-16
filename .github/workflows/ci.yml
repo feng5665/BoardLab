@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+name: BoardLab
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: 检查文件清单、敏感信息和依赖哈希
+        run: python scripts/release.py
+      - name: 构建桌面程序并运行合成测试
+        run: ./build.cmd
+      - name: 检查 JavaScript 语法
+        shell: pwsh
+        run: |
+          git ls-files '*.js' '*.mjs' | ForEach-Object {
+            & ./node.exe --check $_
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: 编译可选原生后端
+        if: github.event_name != 'pull_request'
+        run: ./install-arm.cmd
+      - name: 安装编译工具链
+        if: github.event_name != 'pull_request'
+        run: ./install-compilers.cmd
+      - name: 测试固件编译与执行
+        if: github.event_name != 'pull_request'
+        run: ./node.exe --test tests/toolchains.test.mjs
+      - name: 按白名单打包并校验 SHA256
+        run: python scripts/release.py --package

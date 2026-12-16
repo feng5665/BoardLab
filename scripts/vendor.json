@@ -1,0 +1,13 @@
+{
+  "licenses/three.txt": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
+  "ui/three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
+  "ui/three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
+  "ui/BufferGeometryUtils.js": "fda7e946b8e0b5ab39b779206589e7a1079a22eb24efb89d7223e03fdfb1f751",
+  "ui/RoundedBoxGeometry.js": "c1b7c9bd2cddff2e3f3a0723f618a3d364a47450e3d25771d21faed88410bec8",
+  "ui/GLTFLoader.js": "adbbafe8ce40416525b6be0ee5cac0d3782482bcf0122c8ca8ec1ffa77d3440b",
+  "licenses/fflate.txt": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551",
+  "zip.mjs": "5b481cfde32ce03ade6f88e8be3561ffacb56962ae4451da4506b0ed3a6c378c",
+  "licenses/avr8js.txt": "71d092fa8944eb36ce929756f620ee5bf31f119d5f78a6941dc04d48f504177b",
+  "ui/avr.mjs": "6ef2d8552b6139b189c909c887d693a6eb2ea4e0746b8b62fb62153912953127",
+  "licenses/NAudio.txt": "49adfb91e6678b7b5469e3a27d930d53c72a62a50149898bf10803cd448b00bb"
+}

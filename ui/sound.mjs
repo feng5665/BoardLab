@@ -9,11 +9,11 @@ export class Sound {
     this.token = crypto.randomUUID()
     $('sink').onfocus = () => this.refresh()
     setInterval(() => {
-      if (this.enabled) this.refresh()
+      if (this.enabled && !this.pending) this.refresh()
     }, 2600)
     $('sink').onchange = () => {
       this.mute()
-      this.error = ''
+      this.listWarning = this.error = ''
       this.choice = localStorage.boardlabPublicSink = $('sink').value
       this.status()
       $('sink').blur()
@@ -37,7 +37,7 @@ export class Sound {
     const id = this.actual || this.choice || this.list?.system,
       d = this.list?.devices.find((x) => x.id === id)
     $('route').textContent =
-      this.error ||
+      this.error || this.listWarning ||
       (!d
         ? '设备离线 · 请重新选择'
         : (this.actual ? 'WASAPI 已连接 · ' : '待启用 · ') +
@@ -55,11 +55,31 @@ export class Sound {
         this.pid
       : '连接状态不代表实物声压'
   }
+  async devices() {
+    // Focus and enable can overlap. Only run one Windows device query at a time.
+    if (this.query) return this.query
+    this.query = this.rpc('list').then((list) => {
+      if (!Array.isArray(list?.devices)) throw Error('无法读取输出设备')
+      const names = JSON.stringify(list.devices.map((d) => [d.id, d.name]))
+      if (this.names !== names) {
+        const options = [new Option('跟随系统', ''), ...list.devices.map((d) => new Option(d.name, d.id))]
+        if (!options.some((o) => o.value === this.choice))
+          options.push(new Option('上次设备已离线', this.choice))
+        $('sink').replaceChildren(...options)
+        $('sink').value = this.choice
+        this.names = names
+      }
+      this.listWarning = ''
+      this.list = list
+      return list
+    }).finally(() => { this.query = null })
+    return this.query
+  }
   async refresh() {
-    if (this.refreshing) return
+    if (this.refreshing || this.pending) return
     this.refreshing = true
     try {
-      let list = (this.list = await this.rpc('list'))
+      const list = await this.devices()
       if (
         this.actual &&
         (!list.devices.some((d) => d.id === this.actual) ||
@@ -68,21 +88,12 @@ export class Sound {
         this.mute()
         this.error = '路由已变 · 已静音，请重新试音'
       }
-      let options = [new Option('跟随系统', ''), ...list.devices.map((d) => new Option(d.name, d.id))]
-      if (!options.some((o) => o.value === this.choice))
-        options.push(new Option('上次设备已离线', this.choice))
-      if (this.names !== JSON.stringify(list.devices.map((d) => d.id))) {
-        $('sink').replaceChildren(...options)
-        $('sink').value = this.choice
-        this.names = JSON.stringify(list.devices.map((d) => d.id))
-      }
-      this.status()
-    } catch (e) {
-      this.mute()
-      this.error = '枚举失败 · 请重试'
-      this.status()
+    } catch {
+      // The playback process and the list query are independent.
+      this.listWarning = this.actual ? '设备刷新失败 · 正在重试' : '设备刷新失败 · 点击试音重试'
     } finally {
       this.refreshing = false
+      this.status()
     }
   }
   get ready() {
@@ -93,7 +104,14 @@ export class Sound {
     this.error = ''
     $('sink').disabled = true
     try {
-      this.list = await this.rpc('list')
+      try {
+        await this.devices()
+      } catch {
+        // A pinned endpoint can still be opened directly. Never guess a default.
+        if (!this.choice || !this.list?.devices.some(d => d.id === this.choice))
+          throw Error('设备读取失败 · 请再点试音')
+        this.listWarning = '设备刷新失败 · 正在重试'
+      }
       let id = this.choice || this.list.system
       if (!this.list.devices.some((d) => d.id === id)) throw Error('设备离线，请重新选择')
       this.token = crypto.randomUUID()
@@ -118,6 +136,7 @@ export class Sound {
   }
   mute() {
     if (this.actual) this.rpc('stop').catch(() => {})
+    this.listWarning = ''
     this.actual = null
     this.pid = null
     this.enabled = false

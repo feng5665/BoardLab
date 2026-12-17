@@ -84,7 +84,7 @@ def package():
     folder.mkdir(exist_ok=True)
     lines = []
     for variant, files in [('Source', SOURCE), ('Windows-x64', RUNTIME)]:
-        target = folder / f'BoardLab-3.1.0-{variant}.zip'
+        target = folder / f'BoardLab-3.1.1-{variant}.zip'
         with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:
             for name in sorted(files):
                 info = zipfile.ZipInfo('BoardLab/' + name, (2020, 1, 1, 0, 0, 0))

@@ -1,14 +1,16 @@
-![BoardLab 3.1.0](assets/boardlab.svg)
+![BoardLab 3.1.1](assets/boardlab.svg)
 
 [简体中文](README.md) · **English**　 [![Windows CI](https://github.com/feng5665/BoardLab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/feng5665/BoardLab/actions/workflows/ci.yml)
 
 **BoardLab** is an open-source 3D PCB visualization and interactive electronics simulation platform. Import a local EasyEDA Pro project, probe pads, trace faults and inspect peripheral activity. The desktop interface is in Simplified Chinese.
 
-**[Download Windows x64](https://github.com/feng5665/BoardLab/releases/download/v3.1.0/BoardLab-3.1.0-Windows-x64.zip)**　·　[Source](https://github.com/feng5665/BoardLab/releases/download/v3.1.0/BoardLab-3.1.0-Source.zip)　·　[SHA256](https://github.com/feng5665/BoardLab/releases/download/v3.1.0/SHA256SUMS.txt)　·　[Release notes](https://github.com/feng5665/BoardLab/releases/tag/v3.1.0)　·　[Issues](https://github.com/feng5665/BoardLab/issues)
+**[Download Windows x64](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/BoardLab-3.1.1-Windows-x64.zip)**　·　[Source](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/BoardLab-3.1.1-Source.zip)　·　[SHA256](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/SHA256SUMS.txt)　·　[Release notes](https://github.com/feng5665/BoardLab/releases/tag/v3.1.1)　·　[Issues](https://github.com/feng5665/BoardLab/issues)
 
 ![3D viewer, multimeter and scope](assets/meter.png)
 
 Two 1 kΩ resistors divide a 5 V supply. The meter reads **2.499 V** at the midpoint while the scope displays ground and supply. This synthetic board is only used for the screenshot. The app starts empty.
+
+**3.1.1 audio fix**　Temporary device list failures now retry without muting playback. Open a project and click **试音** to test output even with circuit power off. Recheck the output and test again after a disconnect or a change of the default device in system mode.
 
 ## What you can do
 

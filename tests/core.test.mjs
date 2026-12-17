@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test'
+import { Sound } from '../ui/sound.mjs'
 import assert from 'node:assert/strict'
 import { boards } from '../board.mjs'
 import { zipSync, strToU8, unzipSync } from '../zip.mjs'
@@ -180,4 +181,81 @@ test('folder, project index and standalone PCB produce equivalent geometry', () 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+function audioFixture(t, choice = '') {
+  const sink = { replaceChildren() {} }
+  const route = {}
+  globalThis.document = { getElementById: (id) => (id === 'sink' ? sink : route) }
+  globalThis.Option = class {
+    constructor(name, value) { this.value = value }
+  }
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.Option
+  })
+  const calls = []
+  const list = {
+    system: 'one',
+    devices: ['one', 'two'].map((id) => ({ id, name: id, volume: 0.5, mute: false })),
+  }
+  const sound = Object.assign(Object.create(Sound.prototype), {
+    choice, level: 0.08, enabled: false,
+    async rpc(op, body) {
+      calls.push(op)
+      if (op === 'open') return { actual: body.id }
+      if (op === 'list') {
+        if (this.offline) throw Error('temporary')
+        return list
+      }
+    },
+  })
+  return { sound, calls, route, list }
+}
+
+test('设备列表暂时不可用时保留播放连接，重试成功后清除提示', async (t) => {
+  const { sound, calls, route } = audioFixture(t, 'one')
+  assert.ok(await sound.enable())
+  sound.offline = true
+  await sound.refresh()
+  assert.ok(sound.ready)
+  assert.match(route.textContent, /正在重试/)
+  sound.offline = false
+  await sound.refresh()
+  assert.match(route.textContent, /已连接/)
+  assert.deepEqual(calls, ['list', 'open', 'list', 'list'])
+})
+
+test('并发查询只发一次，默认设备改变时跟随系统模式停止播放', async (t) => {
+  const { sound, list, calls } = audioFixture(t)
+  await Promise.all([sound.refresh(), sound.enable()])
+  assert.ok(sound.ready)
+  assert.deepEqual(calls, ['list', 'open'])
+  list.system = 'two'
+  await sound.refresh()
+  assert.equal(sound.ready, false)
+  assert.equal(calls.at(-1), 'stop')
+})
+
+test('固定输出可以用上次验证的设备重连，设备移除后停止', async (t) => {
+  const { sound, list, calls } = audioFixture(t, 'one')
+  await sound.refresh()
+  sound.offline = true
+  assert.ok(await sound.enable())
+  sound.offline = false
+  list.system = 'two'
+  await sound.refresh()
+  assert.equal(sound.actual, 'one')
+  list.devices = list.devices.slice(1)
+  await sound.refresh()
+  assert.equal(sound.ready, false)
+  assert.equal(calls.at(-1), 'stop')
+})
+
+test('读取默认设备失败时不自动切换到缓存的输出', async (t) => {
+  const { sound, calls } = audioFixture(t)
+  await sound.refresh()
+  sound.offline = true
+  assert.equal(await sound.enable(), false)
+  assert.deepEqual(calls, ['list', 'list'])
 })

@@ -3,7 +3,7 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Windows.Forms;
-[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.1.0")]
 [assembly: System.Reflection.AssemblyTitle("BoardLab")]
 [assembly: System.Reflection.AssemblyProduct("BoardLab")]
 [assembly: System.Reflection.AssemblyDescription("BoardLab")]

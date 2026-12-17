@@ -736,7 +736,7 @@ click('docs', help)
 click('about', () =>
   dialog(
     '关于 BoardLab',
-    'BoardLab 3.1\n三维 PCB 可视化与交互式电路仿真平台\n\n工程由本机回环服务读取。未启用云同步，启动时不连接外部设备。\n\n许可信息请参阅 LICENSE 和 THIRD_PARTY_NOTICES.md。',
+    'BoardLab 3.1.1\n三维 PCB 可视化与交互式电路仿真平台\n\n工程由本机回环服务读取。未启用云同步，启动时不连接外部设备。\n\n许可信息请参阅 LICENSE 和 THIRD_PARTY_NOTICES.md。',
   ),
 )
 click('settings', () => {

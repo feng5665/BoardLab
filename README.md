@@ -1,14 +1,16 @@
-![BoardLab 3.1.0](assets/boardlab.svg)
+![BoardLab 3.1.1](assets/boardlab.svg)
 
 **简体中文** · [English](README.en.md)　 [![Windows CI](https://github.com/feng5665/BoardLab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/feng5665/BoardLab/actions/workflows/ci.yml)
 
 **BoardLab** 是面向电子工程师、嵌入式开发者与电子爱好者的开源三维 PCB 可视化与交互式电路仿真平台。导入嘉立创 EDA 专业版工程后，可以直接在板上选取焊盘、测量电压、排查断路，并观察固件怎样驱动外设。
 
-**[下载 Windows x64 便携包](https://github.com/feng5665/BoardLab/releases/download/v3.1.0/BoardLab-3.1.0-Windows-x64.zip)**　·　[源码](https://github.com/feng5665/BoardLab/releases/download/v3.1.0/BoardLab-3.1.0-Source.zip)　·　[SHA256](https://github.com/feng5665/BoardLab/releases/download/v3.1.0/SHA256SUMS.txt)　·　[发布说明](https://github.com/feng5665/BoardLab/releases/tag/v3.1.0)　·　[反馈](https://github.com/feng5665/BoardLab/issues)
+**[下载 Windows x64 便携包](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/BoardLab-3.1.1-Windows-x64.zip)**　·　[源码](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/BoardLab-3.1.1-Source.zip)　·　[SHA256](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/SHA256SUMS.txt)　·　[发布说明](https://github.com/feng5665/BoardLab/releases/tag/v3.1.1)　·　[反馈](https://github.com/feng5665/BoardLab/issues)
 
 ![三维板视图、万用表和示波器](assets/meter.png)
 
 两个 1 kΩ 电阻串联接入 5 V，万用表读到中点电压 **2.499 V**。右侧示波器同时显示地和电源电位。截图使用临时生成的测试板，首次启动时工作区为空。
+
+**3.1.1 音频修复**　设备列表短暂刷新失败时会自动重试，保留当前播放连接。打开工程后点「试音」即可检查输出，无需给电路上电。若设备断开或跟随的系统输出改变，请重新选择设备并试音。
 
 ## 从空白工作区开始
 

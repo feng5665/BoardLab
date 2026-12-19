@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { boards } from './board.mjs'
+import { Catalog, meshData } from './catalog.mjs'
+import { startEsp, espSession } from './esp.mjs'
+const catalog = new Catalog()
 process.chdir(path.dirname(fileURLToPath(import.meta.url)))
 const headless = process.argv.includes('--serve'),
   port = Number(process.env.BOARDLAB_PORT) || 17831,
@@ -68,6 +71,30 @@ const server = http.createServer(async (req, res) => {
     if (p === '/ping') {
       seen = Date.now()
       return res.end(identity)
+    }
+    if (p === '/catalog' || p === '/esp') {
+      if (req.headers['x-boardlab'] !== '1' || req.method !== 'POST') throw Error('仅限本机应用')
+      const op = u.searchParams.get('op'), id = u.searchParams.get('id') || ''
+      res.setHeader('Content-Type', 'application/json;charset=utf-8')
+      if (p === '/catalog') {
+        if (op === 'mesh') {
+          const data = await meshData(catalog, id)
+          res.setHeader('Content-Encoding', 'gzip')
+          return res.end(data)
+        }
+        const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0)
+        return res.end(JSON.stringify(op === 'profile' ? catalog.profile(id) :
+          catalog.search(id, u.searchParams.get('kind'), offset)))
+      }
+      const chunks = []
+      let length = 0
+      for await (const chunk of req) {
+        if ((length += chunk.length) > (op === 'start' ? 16777216 : 1024)) throw Error('ESP 数据过大')
+        chunks.push(chunk)
+      }
+      const body = Buffer.concat(chunks)
+      const result = op === 'start' ? await startEsp(id, body) : espSession(id, op, body)
+      return res.end(JSON.stringify(result))
     }
     if (p === '/arm' || p === '/audio' || p === '/firmware') {
       if (req.headers['x-boardlab'] !== '1' || req.method !== 'POST') throw Error('仅限本地应用')
@@ -130,6 +157,7 @@ const server = http.createServer(async (req, res) => {
       let data
       try {
         data = boards(paths.get(key))
+        for (const board of data) catalog.enrich(board)
       } catch (e) {
         paths.delete(key)
         throw e

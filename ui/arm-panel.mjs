@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { modules, wiring, package48, pinout } from './links.mjs'
+import { modules, wiring, pinout } from './links.mjs'
 const $ = (id) => document.getElementById(id),
   hex = (n) => '0x' + n.toString(16).toUpperCase(),
   txt = (id, s) => ($(id).textContent = s)
@@ -33,7 +33,7 @@ export class ArmPanel {
     $('play').innerHTML =
       '<div class="row"><strong>显示控制器</strong><i></i><small>ILI9341　240 × 320　RGB565</small></div><div id="glass"><canvas id="panel" width="240" height="320"></canvas></div><div id="chipstat"></div><button id="quick" class="primary">上电</button><small>点击彩屏放大　·　需先虚拟烧录</small><div class="row mount"><button id="unplug">拔下核心板</button><button id="unlcd">拔下屏幕</button><button id="light">关背光</button></div><small id="fit"></small>'
     $('armDock').innerHTML =
-      '<div class="row"><strong>STM32F103C8</strong><select id="socket"></select><button id="make">编译</button><button id="burn" class="primary">虚拟烧录</button><button id="runArm">运行</button><button id="pauseArm">暂停</button><button id="singleArm">单步</button><button id="resetArm">复位</button><button id="imageArm">导入镜像</button><button id="scopeArm">SPI</button><button id="realArm">实体预览</button><i></i><button id="exitArm">收起</button></div><div class="armSplit"><div><textarea id="codeArm" spellcheck="false"></textarea><div class="row"><button id="saveArm">保存 C</button><button id="loadArm">载入 C</button><button id="lineArm">错误行</button><button id="mapArm">排母映射</button><input id="armFile" hidden type="file"><small id="capArm"></small></div></div><pre id="outArm"></pre><pre id="regArm"></pre></div>'
+      '<div class="row"><strong id="armTarget"></strong><select id="socket"></select><button id="make">编译</button><button id="burn" class="primary">虚拟烧录</button><button id="runArm">运行</button><button id="pauseArm">暂停</button><button id="singleArm">单步</button><button id="resetArm">复位</button><button id="imageArm">导入镜像</button><button id="scopeArm">SPI</button><button id="realArm">实体预览</button><i></i><button id="exitArm">收起</button></div><div class="armSplit"><div><textarea id="codeArm" spellcheck="false"></textarea><div class="row"><button id="saveArm">保存 C</button><button id="loadArm">载入 C</button><button id="lineArm">错误行</button><button id="mapArm">排母映射</button><input id="armFile" hidden type="file"><small id="capArm"></small></div></div><pre id="outArm"></pre><pre id="regArm"></pre></div>'
     const click = (id, fn) =>
       ($(id).onclick = async () => {
         try {
@@ -42,11 +42,25 @@ export class ArmPanel {
           this.fail(e)
         }
       })
-    for (let p of this.b.parts.filter((p) => p.type === 'STM_A'))
-      $('socket').add(new Option(p.ref + ' / A', p.ref))
+    const updateMount = () => {
+      txt('armTarget', this.binding.target)
+      $('unplug').hidden = this.binding.direct
+      $('mapArm').textContent = this.binding.direct ? '芯片引脚' : '排母映射'
+    }
+    for (let p of this.b.parts.filter((p) => ['STM_A', 'F103'].includes(p.type)))
+      $('socket').add(new Option(p.ref + (p.type === 'F103' ? ' / LQFP' + p.order.length : ' / A'), p.ref))
+    $('socket').value = this.binding.parts[0]?.ref || ''
+    updateMount()
     $('socket').onchange = () => {
       this.power(false)
+      if (this.token) rpc('dispose', { token: this.token }).catch(() => {})
+      this.token = this.item = this.status = this.screen = null
+      txt('capArm', '')
+      txt('regArm', '')
+      txt('outArm', '目标已切换，请重新编译或导入镜像。')
       this.binding = modules(this.b, [$('socket').value])
+      this.cpu = true
+      updateMount()
       this.attach(this.get().sim)
     }
     click('unplug', () => this.lift(false))
@@ -66,7 +80,7 @@ export class ArmPanel {
     click('make', async () => {
       txt('outArm', 'ARM GCC 编译中…')
       this.item = null
-      this.item = await rpc('compile', { code: $('codeArm').value })
+      this.item = await rpc('compile', { chip: this.binding.target, code: $('codeArm').value })
       this.report()
     })
     click('burn', () => this.burn())
@@ -94,12 +108,12 @@ export class ArmPanel {
     click('realArm', () => {
       let el = this.dialog('实体烧录 · 仅生成离线命令')
       el.innerHTML =
-        'STM32F103C8　ST-LINK / SWD　0x08000000　写后校验<br><select id="khz"><option>1000</option><option>4000</option><option>400</option><option>100</option></select> kHz　<button id="plan">预览</button> <button id="cancelArm">取消</button><pre id="cmdArm"></pre>'
+        this.binding.target + '　ST-LINK / SWD　0x08000000　写后校验<br><select id="khz"><option>1000</option><option>4000</option><option>400</option><option>100</option></select> kHz　<button id="plan">预览</button> <button id="cancelArm">取消</button><pre id="cmdArm"></pre>'
       click('cancelArm', () => $('modal').close())
       click('plan', async () =>
         txt(
           'cmdArm',
-          (await rpc('plan', { id: this.item?.id, chip: 'STM32F103C8', khz: $('khz').value })).log,
+          (await rpc('plan', { id: this.item?.id, chip: this.binding.target, khz: $('khz').value })).log,
         ),
       )
     })
@@ -108,14 +122,14 @@ export class ArmPanel {
       el.textContent = this.binding.keys
         .flatMap((row, j) =>
           row.map((pin, i) => {
-            let role = pinout[j][i],
+            let role = this.binding.direct && !j ? this.binding.signals[i] : pinout[j][i],
               q = this.b.pads.find((p) => p.key === pin)
             return (
               pin +
               '   ' +
               role +
-              '   LQFP48 ' +
-              (package48.indexOf(role) + 1 || '电源') +
+              '   LQFP' + this.binding.signals.length + ' ' +
+              (this.binding.direct && !j ? i + 1 : this.binding.signals.indexOf(role) + 1 || '电源') +
               '   ' +
               q?.net
             )
@@ -130,7 +144,7 @@ export class ArmPanel {
     }
   }
   report() {
-    txt('capArm', this.item.size + ' B / 64 KiB')
+    txt('capArm', this.item.size + ' B / ' + this.item.kib + ' KiB')
     txt('outArm', this.item.log + '\nSHA256 ' + this.item.sha)
   }
   fail(e) {
@@ -156,7 +170,7 @@ export class ArmPanel {
           address = ext === 'bin' ? Number(prompt('请输入 BIN 地址 0x08000000')) : 0
         let data = ''
         for (let v of new Uint8Array(await a.arrayBuffer())) data += String.fromCharCode(v)
-        this.item = await rpc('load', { data: btoa(data), ext, address })
+        this.item = await rpc('load', { chip: this.binding.target, data: btoa(data), ext, address })
         this.report()
       } catch (e) {
         this.fail(e)
@@ -167,7 +181,7 @@ export class ArmPanel {
   attach(s) {
     this.sim = s
     let msg = this.binding.issues.join(' · ')
-    txt('fit', msg || '断电后插拔')
+    txt('fit', msg || (this.binding.direct ? 'LQFP' + this.binding.signals.length + ' · 请接好全部电源与地' : '断电后插拔'))
     this.warning = msg
   }
   toggle() {
@@ -176,8 +190,9 @@ export class ArmPanel {
   }
   async burn() {
     if (!this.item) throw Error('先编译或导入 STM32 镜像')
-    let q = await rpc('burn', { id: this.item.id })
-    if (this.dead) {
+    const binding = this.binding
+    let q = await rpc('burn', { id: this.item.id, chip: binding.target })
+    if (this.dead || binding !== this.binding) {
       rpc('dispose', q)
       return
     }
@@ -188,7 +203,7 @@ export class ArmPanel {
     this.screen = null
     this.debt = 0
     this.power(false)
-    txt('chipstat', 'STM32F103C8 · Flash ' + q.sha.slice(0, 10))
+    txt('chipstat', this.binding.target + ' · Flash ' + q.sha.slice(0, 10))
     this.paintScreen()
     $('outArm').textContent += '\n虚拟 Flash 回读一致 · ' + q.sha
     this.say('虚拟烧录完成，点击运行')
@@ -198,7 +213,7 @@ export class ArmPanel {
       this.set(false, false)
       return this.say('请先导入固件并虚拟烧录')
     }
-    if (p && !this.get().sim) return this.say('请设置排母的正负电源')
+    if (p && !this.get().sim) return this.say('请设置正负电源')
     this.set(p, false)
     this.debt = 0
     this.origin = null
@@ -259,7 +274,7 @@ export class ArmPanel {
         for (let [r, t] of this.holds)
           if (t > (this.status?.cycles || 0)) pressed.add(r)
           else this.holds.delete(r)
-        let con = wiring(s, this.binding, pressed, this.cpu, this.display, this.bl, this.status?.pa)
+        let con = wiring(s, this.binding, pressed, this.cpu, this.display, this.bl, this.status || {})
         this.warning = this.binding.issues.join(' · ') || (power ? con.issue : '')
         let res = await rpc('advance', {
           token,
@@ -288,6 +303,7 @@ export class ArmPanel {
           this.lit = res.light
           this.paintScreen()
         }
+        wiring(s, this.binding, pressed, this.cpu && power, this.display, this.bl, res)
         s.controls(power, pressed)
         for (let i = 0; i < (s.ramp === s.volts ? 2 : 65); i++) s.step()
         s.time = res.cycles / 8e6
@@ -312,7 +328,7 @@ export class ArmPanel {
           'chipstat',
           power
             ? 'SPI1  ·  ' + res.bytes.toLocaleString() + ' B　/　' + res.pixels.toLocaleString() + ' px'
-            : 'STM32F103C8　·　虚拟 Flash 已就绪',
+            : this.binding.target + '　·　虚拟 Flash 已就绪',
         )
         txt(
           'regArm',

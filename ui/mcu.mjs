@@ -2,6 +2,7 @@
 import * as A from './avr.mjs'
 import { device, defaults, pose } from './devices.mjs'
 import { avr328, hex } from './chips.mjs'
+import { avrNumbers } from './library.mjs'
 export class Runtime {
   constructor(part, image, hz = 8e6, settings = {}) {
     this.part = part
@@ -42,13 +43,13 @@ export class Runtime {
     sim.dirty = true
     this.alerts.clear()
     const pins = (p) => p.order.map((n) => sim.pin[p.ref + '.' + n])
-    let arr = pins(this.part)
+    let arr = avrNumbers(this.part).map((n) => n == null ? null : sim.pin[this.part.ref + '.' + n])
     this.pins = Object.fromEntries(avr328.pins.map((s, i) => [s, arr[i]]))
     let old = this.devices || []
     this.devices = sim.b.parts
       .filter((p) => defaults[p.type] && !p.problem)
       .map((p) => {
-        let [v, g, scl, sda, rst] = pins(p)
+        let [v, g, scl, sda, extra] = pins(p)
         let prev = old.find((x) => x.ref === p.ref)
         return {
           ref: p.ref,
@@ -57,9 +58,11 @@ export class Runtime {
           g,
           scl,
           sda,
-          rst,
+          rst: p.type === 'OLED' ? extra : null,
+          wp: p.type === 'EEPROM02' ? extra : null,
           address: this.settings[p.ref] ?? defaults[p.type],
           model: prev?.model,
+          memory: prev?.memory,
           live: prev?.live,
         }
       })
@@ -136,7 +139,7 @@ export class Runtime {
     let s = this.sim,
       p = this.pins,
       old = s.drives.get(name)
-    if (old?.state === state || (state === 2 && !old)) return
+    if (p[name] == null || old?.state === state || (state === 2 && !old)) return
     if (state === 2) s.drives.delete(name)
     else s.drives.set(name, { state, a: p[name], b: state ? p.VCC : p.GND, r: state === 3 ? 30000 : 25 })
     s.dirty = true
@@ -166,7 +169,7 @@ export class Runtime {
         let name = 'P' + l + i,
           val = U[p[name]] - g,
           port = this.ports[l]
-        if (port.pinState(i) >= 2 && this.bus[name] == null) {
+        if (p[name] != null && port.pinState(i) >= 2 && this.bus[name] == null) {
           if (val < 0.3 * v || val > 0.6 * v) {
             let bit = val > 0.6 * v
             port.setPin(i, bit)
@@ -222,8 +225,13 @@ export class Runtime {
       if (ok !== d.live) {
         d.live = ok
         d.model = ok ? device(d.type) : null
+        if (ok && d.type === 'EEPROM02') {
+          d.memory ??= d.model.bytes
+          d.model.bytes = d.memory
+        }
         if (!ok && this.selected === d) this.selected = null
       }
+      if (ok && d.wp != null) d.model.protected = U[d.wp] - U[d.g] > v * 0.6
     }
   }
   connect(addr, write) {
@@ -344,9 +352,11 @@ export class Runtime {
     }
     if (!this.flash) return
     const v = U[p.VCC] - U[p.GND]
+    const grounded = (n) => n === s.g || s.bridges.some(([a,b]) =>
+      (a === n && b === s.g) || (a === s.g && b === n))
     let reason = !s.power
       ? '断电'
-      : v < (this.hz > 1e7 ? 4.5 : 2.7) || v > 5.5 || U[p.AVCC] < 2.7 || p.GND !== s.g || p.GND2 !== s.g
+      : v < (this.hz > 1e7 ? 4.5 : 2.7) || v > 5.5 || U[p.AVCC] < 2.7 || !grounded(p.GND) || !grounded(p.GND2)
         ? '供电 / 地线异常'
         : U[p.RESET] < v * 0.6
           ? '复位有效'

@@ -2,6 +2,7 @@
 import { Runtime } from './mcu.mjs'
 import { defaults, drawDisplay, pose } from './devices.mjs'
 import { avr328, hex } from './chips.mjs'
+import { padRole } from './library.mjs'
 const $ = (id) => document.getElementById(id),
   text = (id, value) => {
     if ($(id).textContent !== value) $(id).textContent = value
@@ -40,9 +41,12 @@ const markup = `
 </section>
 <section id="wiring" hidden><div><div class="row"><strong>器件绑定</strong><select id="device"></select><button id="remap">调整脚序</button></div>
 <div class="row">7 位地址<input class="mini" id="address"><button id="setAddress">应用</button><button id="editChip">MCU 引脚</button></div>
-<pre id="pinmap"></pre><small>单击板上器件，在「器件与模型」指定电气模型、外形、实际脚序并保存。选 AVR 或 OLED / LCD / IMU。</small></div>
+<pre id="pinmap"></pre><small>在「器件与模型」中绑定 AVR 或 I²C 外设，核对脚序后保存。</small></div>
 <div><div class="row"><strong>显示缓冲</strong><select id="displayRef"></select><i></i><span id="screenState"></span></div><canvas id="monitor" width="512" height="256"></canvas></div>
-<div><strong>MPU6050 · 绕 Y 轴</strong>
+<div><strong>传感器输入</strong>
+<div class="row"><label>LM75B °C<input type="number" class="mini" id="temperature" min="-55" max="125" step="0.125" value="25"></label>
+<label>BH1750 lx<input type="number" class="mini" id="lux" min="0" max="65535" value="300"></label></div>
+<strong>MPU6050 · 绕 Y 轴</strong>
 <div class="row"><select id="motion"><option value="hold">静止倾斜</option><option value="spin">匀速旋转</option><option value="track">1 Hz 正弦轨迹</option></select><button id="homeMotion">回零</button></div>
 <label>角度 °<input type="range" id="tilt" min="-180" max="180" value="0"></label>
 <label>角速 °/s<input type="range" id="rate" min="-240" max="240" value="45"></label>
@@ -222,7 +226,7 @@ export class Workbench {
         api.say('已设置 ' + id + ' · ' + hex(+a))
       } else api.say('请选择 I²C 模块并填写有效 7 位地址')
     })
-    for (let id of ['tilt', 'acc', 'rate', 'motion']) $(id).oninput = () => this.input()
+    for (let id of ['tilt', 'acc', 'rate', 'motion', 'temperature', 'lux']) $(id).oninput = () => this.input()
     action('homeMotion', () => {
       $('motion').value = 'hold'
       $('tilt').value = $('acc').value = 0
@@ -308,7 +312,7 @@ export class Workbench {
         ? '无已绑定器件。请在器件与模型中选择映射。'
         : p.order
             .map((n, i) => {
-              let key = (p.type === 'AVR' ? avr328.pins : ['VCC', 'GND', 'SCL', 'SDA', 'RESET'])[i]
+              let key = p.type === 'AVR' || p.portNames ? padRole(p, n) : ['VCC', 'GND', 'SCL', 'SDA', 'RESET'][i]
               return (
                 p.ref +
                 '.' +
@@ -350,6 +354,8 @@ export class Workbench {
   input() {
     if (this.m)
       this.m.motion = {
+        temperature: +$('temperature').value,
+        lux: +$('lux').value,
         angle: +$('tilt').value,
         rate: +$('rate').value,
         acc: +$('acc').value,

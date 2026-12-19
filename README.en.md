@@ -35,9 +35,28 @@ Two 1 kΩ resistors divide a 5 V supply. The meter reads **2.499 V** at the midp
 |---|---|
 | EasyEDA / JLCEDA Pro | Folder-style .eprj3 with companion PCB and schematic files, directory or ZIP. A standalone .epcb2 can lack library data. No conversion of unrelated formats. |
 | Gerber | Subset of RS-274X and metric drill data, geometry only. Use conventional layer suffixes in a dedicated directory or ZIP. |
-| Components | R, C, diode, LED, NPN, switches, buzzer, terminals, seven-segment, 4511 and 555 approximations. Unsupported models are reported. |
-| ATmega328P | PDIP28 mapping, 32 KiB flash, 1/8/16 MHz, GPIO, timers, ADC, UART, EEPROM and TWI subsets. SSD1306, PCF8574/HD44780 and MPU6050 models. No AVR SPI integration. |
-| STM32F103C8 | Optional Cortex-M3 Thumb backend, 64 KiB flash, 20 KiB SRAM, 8 MHz model, SysTick, GPIO A/B, USART1 TX and SPI1. Map both 20-pin Blue Pill sockets. Optional eight-pin ILI9341, 240 × 320 RGB565. |
+| Discrete models | Resistor, zero-ohm link, linear potentiometer, capacitor, inductor, ordinary, Schottky and Zener diodes, LED, NPN, PNP, enhancement NMOS and PMOS. |
+| Logic and peripherals | 74HC00 / 02 / 04 / 08 / 14 / 32 / 86, 74HC125 tri-state buffer, 74HC138 decoder, switches, buzzer, terminals, seven-segment display, 4511 and 555. |
+| ATmega328P | PDIP28, TQFP32, Nano v3 and UNO R3 mappings, 32 KiB flash, 1/8/16 MHz, GPIO, timers, ADC, UART, EEPROM and TWI subsets. No USB, regulators or AVR SPI integration. |
+| STM32F103 | LQFP C8, CB, R8, RB, V8 and VB or the C8 Blue Pill. Optional Cortex-M3 Thumb backend, 64/128 KiB flash, 20 KiB SRAM, 8 MHz model, SysTick, GPIO A–E output, PB low inputs, USART1 TX and SPI1. Optional eight-pin ILI9341. |
+| ESP32, ESP32-S3 and ESP32-C3 | Standalone flash boot and UART0. No PCB GPIO coupling, Wi-Fi or Bluetooth. |
+
+### Local parts and models in the source tree
+
+- Run **install-catalog.cmd** for the KiCad 10.0.8 pin, footprint and STEP indexes. Use --lite for pins and the STEP converter alone. Restart BoardLab and open **器件与三维库**. In a project, choose **器件与模型 → 查找模型**. Bind a profile to a single reference or replace a static model. When header numbers differ, enter the actual pads in profile order. Confirm both header directions. A pin profile alone provides no internal circuit or firmware execution.
+- BoardLab aligns matching numbered pads when possible. Expand the model name to adjust rotation and translation. Set BOARDLAB_PROTEUS_DATA to your Proteus DATA directory to scan MCAD and LIBRARY for STEP, STP and 3DS geometry. Textures and proprietary libraries and VSM runtimes are excluded. Put your own models in tools/models. Optional tools/catalog/local.json entries can supply custom pins and the model ID shown on hover. See the Chinese README for an example.
+- Rebuild the ARM worker with **install-arm.cmd** after upgrading. Connect every VDD, VDDA, VSS and VSSA and verify NRST and BOOT0 on the bare chip. A workspace drives one MCU at a time, giving the ARM panel priority.
+- Run **install-esp.cmd** and select **ESP 固件** to boot a trusted 2, 4, 8 or 16 MiB merged flash BIN containing bootloader, partitions and app. The emulator uses a temporary copy. Closing the console stops it.
+- The AVR wiring panel configures I²C addresses, temperature and light. Pull up PC5/SCL and PC4/SDA. In addition to SSD1306 and PCF8574/HD44780, the bus supports MPU6050/GY-521 (0x68), LM75B (0x48), BH1750/GY-30 (0x23) and session-only 24C02 (0x50, 256 bytes, eight-byte page writes, WP). Sensor conversion and EEPROM write delays are omitted.
+
+### Using the additional models in the source tree
+
+Check pad roles in **器件与模型**. Enter pad numbers in model order. For a B, E, C transistor footprint use `2,1,3` for E, B, C. Verify the cathode stripe against K on numbered diode pads. Saved mappings take precedence over automatic detection.
+
+- **POT** uses start, wiper, end. Enter the total resistance, such as `10k`. With ground and 5 V at the ends, the unloaded wiper reads about 1.25 V at 25%. Drag the slider while powered. Save the mapping to remember its position.
+- **L** accepts `4u7H`, `10µH` and `2mH`. The model includes 0.1 Ω winding resistance and retains current across value changes. Zero-ohm links use 0.04 Ω, also the minimum resistance of each potentiometer section.
+- **ZENER** takes `5.1V` or `5V1` and recognizes markings such as BZT52C5V1 and [1N4728A through 1N4761A](https://www.vishay.com/docs/85816/1n4728a.pdf). Diodes use piecewise linear approximations. Transistors act as switches. MOS models include a body diode and a fixed 2 V threshold.
+- **74HC** assumes standard two-row pin numbering. A leading slash marks active-low pins. The 74HC14 uses 35% and 65% switching thresholds. Disabled 74HC125 outputs are high impedance. The selected 74HC138 output goes low. Each stage takes one simulation step, so use these models for connectivity and truth tables only.
 
 ## Build and optional components
 
@@ -59,7 +78,7 @@ node.exe --test tests/toolchains.test.mjs
 python scripts/release.py --package
 ```
 
-Both installers also work in the portable directory with Python 3.10+ and curl.exe. Run tests from a source build. The second suite needs the optional worker and compilers. Packaging from source produces two ZIPs and SHA256SUMS.txt in dist. The native worker, compiler toolchains and AVRDUDE are excluded. Rebuilds use pinned inputs, but system compilers and PE timestamps can change output hashes.
+The installers also work in the portable directory with Python 3.10+ and curl.exe. Run tests from a source build. The second suite needs the optional worker and compilers. It checks the catalog and ESP targets when installed. Packaging from source produces two ZIPs and SHA256SUMS.txt in dist. The native worker, toolchains, local libraries, emulators and AVRDUDE are excluded. Rebuilds use pinned inputs, but system compilers and PE timestamps can change output hashes.
 
 ## Architecture and limits
 

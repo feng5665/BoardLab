@@ -10,6 +10,12 @@ Windows 包另含原厂 node.exe、NAudio.dll 和许可文件。Node.js 的完�
 
 ## 第三方组件明细 · Third-party notices
 
+### Optional local libraries and emulators
+
+- The offline index is generated locally from KiCad 10.0.8 symbol, footprint and 3D model packages. [KiCad library license and exception](https://www.kicad.org/libraries/license/) and the Debian package copyright notices apply. The installer preserves the notices in tools/catalog. Redistribution of a library or its derivatives requires separate review.
+- The optional STEP converter uses occt-import-js 0.0.23 and Open CASCADE Technology. The installer extracts their license files alongside the converter. Proteus model files remain in the user's installation and are subject to the user's license. No Proteus library, texture or VSM runtime is distributed.
+- The ESP console runs separate Espressif QEMU 9.0.0 executables with their ROM images. See the [QEMU licensing notes](https://www.qemu.org/docs/master/about/license.html) and the applicable upstream terms for individual files. No optional packages, generated indexes, local models or emulator binaries are included in the BoardLab archives.
+
 ## Included JavaScript and assets
 
 | Component and upstream | Version and use | Distribution conditions |

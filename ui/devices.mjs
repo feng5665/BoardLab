@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-export const defaults = { OLED: 0x3c, LCD: 0x27, IMU: 0x68 }
+export const defaults = { OLED: 0x3c, LCD: 0x27, IMU: 0x68, LM75B: 0x48, BH1750: 0x23, EEPROM02: 0x50 }
 export function pose(input, t) {
   let { angle = 0, rate = 0, acc = 0, mode = 'hold', at = 0 } = input
   let s = t - at
@@ -146,8 +146,78 @@ class LCD1602 {
     return [0, 64].map((i) => String.fromCharCode(...this.ddram.slice(i, i + 16)))
   }
 }
+class LM75B {
+  reg = [0, 0, 75 << 8, 80 << 8]
+  ptr = 0
+  begin(write, { temperature = 25 } = {}) {
+    this.setting = write
+    this.low = false
+    if (!(this.reg[1] & 1))
+      this.reg[0] = Math.round(Math.min(125, Math.max(-55, temperature)) * 8) << 5
+  }
+  write(v) {
+    if (this.setting) {
+      this.ptr = v & 3
+      this.setting = false
+    } else if (this.ptr === 1) this.reg[1] = v & 31
+    else if (this.ptr) {
+      if (this.low) this.reg[this.ptr] = this.high | (v & 128)
+      else this.high = v << 8
+      this.low = !this.low
+    }
+  }
+  read() {
+    if (this.ptr === 1) return this.reg[1]
+    this.low = !this.low
+    return (this.reg[this.ptr] >> (this.low ? 8 : 0)) & 255
+  }
+}
+class BH1750 {
+  value = 0
+  mt = 69
+  begin(write, { lux = 300 } = {}) {
+    this.low = false
+    if (write || !this.mode) return
+    const scale = (this.mode & 3) === 1 ? 2 : 1
+    this.value = Math.min(65535, Math.max(0, Math.round(lux * 1.2 * scale * this.mt / 69)))
+    if (this.mode & 32) this.power = this.mode = 0
+  }
+  write(v) {
+    if (v === 0) this.power = this.mode = 0
+    else if (v === 1) this.power = 1
+    else if (v === 7 && this.power) this.value = 0
+    else if ((v & 248) === 64) this.mt = ((v & 7) << 5) | (this.mt & 31)
+    else if ((v & 224) === 96) this.mt = (this.mt & 224) | (v & 31)
+    else if ([16, 17, 19, 32, 33, 35].includes(v)) this.power = this.mode = v
+  }
+  read() {
+    this.low = !this.low
+    return (this.value >> (this.low ? 8 : 0)) & 255
+  }
+}
+class EEPROM02 {
+  bytes = new Uint8Array(256).fill(255)
+  ptr = 0
+  begin(write) {
+    this.setting = write
+  }
+  write(v) {
+    if (this.setting) {
+      this.setting = false
+      this.ptr = v
+    } else {
+      if (!this.protected) this.bytes[this.ptr] = v
+      this.ptr = (this.ptr & 248) | ((this.ptr + 1) & 7)
+    }
+  }
+  read() {
+    const value = this.bytes[this.ptr]
+    this.ptr = (this.ptr + 1) & 255
+    return value
+  }
+}
 export function device(type) {
-  return new { IMU: Motion, OLED: SSD1306, LCD: LCD1602 }[type]()
+  return new { IMU: Motion, OLED: SSD1306, LCD: LCD1602, LM75B, BH1750, EEPROM02 }[type]()
 }
 export function drawDisplay(canvas, model) {
   let c = canvas.getContext('2d'),

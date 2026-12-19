@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// STM32F103C8 subset. Peripheral transactions scheduled on HSI clock.
+// STM32F103x8/xB subset. Peripheral transactions scheduled on HSI clock.
 #include <unicorn/unicorn.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -10,10 +10,11 @@ typedef uint64_t T;
 typedef unsigned char B;
 #define ROM 0x08000000
 #define RAM 0x20000000
-#define END (ROM+65532)
+static U capacity=65536;
+#define END (ROM+capacity-4)
 #define BIT(i) (1u<<(i))
 static uc_engine *m;
-static U flash[16384],apb[0x24000/4],core[1024],pb,links,run,tft,irq,waiting,reset,failed,step,ret,pend,lowSP;
+static U flash[32768],apb[0x24000/4],core[1024],pb,links,run,tft,irq,waiting,reset,failed,step,ret,pend,lowSP;
 static T cycles,target,due,busy,bytes,pixels,irqs,lastTx;
 static U mem[320*240],rev,on,sleeping,mad,fmt,x0,x1,y0,y1,x,y,cmd,np,hi,st,dc,cs,light,mode;
 static B param[16];
@@ -89,6 +90,13 @@ static void spi(U b){
   }
  }
 }
+static U gpioClock(U port){return BIT(2+(port-0x10800)/1024);}
+static U outputs(U port){
+ U mask=0;
+ if(RCC&gpioClock(port))for(U k=0;k<16;k++)
+  if((REG(port+4*(k/8))>>(4*(k%8)))&3)mask|=BIT(k);
+ return mask;
+}
 static T rd(uc_engine*e,T addr,unsigned size,void*ctx){
  U a=(U)addr;
  if(ctx){
@@ -98,9 +106,9 @@ static T rd(uc_engine*e,T addr,unsigned size,void*ctx){
  if(a==0x13008)return cycles<busy?128:3;
  if(a==0x13800)return 0xc0;
  if(a==0x21000)return REG(a)|3;
- if(a==0x10c08||a==0x10808){
+ if(a>=0x10800&&a<0x11c00&&(a&1023)==8){
   U port=a-8,val=0;
-  if(!(RCC&(port==0x10c00?8:4)))return 0;
+  if(!(RCC&gpioClock(port)))return 0;
   for(U k=0;k<16;k++){
    U type=REG(port+4*(k/8))>>(4*(k%8))&15;
    U level=type&3?REG(port+12):type==8?REG(port+12):0;
@@ -117,9 +125,9 @@ static void wr(uc_engine*e,T addr,unsigned size,T value,void*ctx){
   if(a==16||a==24)due=cycles+((LOAD&0xffffff)+1)*((CTRL&4)?1:8);
   return;
  }
- if(a>=0x10800&&a<0x11000){
+ if(a>=0x10800&&a<0x11c00){
   U base=a&~1023;
-  if(!(RCC&(base==0x10800?4:8)))return;
+  if(!(RCC&gpioClock(base)))return;
   if(a-base==16)REG(base+12)=(REG(base+12)|(v&65535))&~(v>>16);
   else if(a-base==20)REG(base+12)&=~v;
   else REG(a)=v;
@@ -154,7 +162,7 @@ static void hook(uc_engine *e,T addr,U size,void *data){
   CTRL|=65536;due+=((LOAD&0xffffff)+1)*((CTRL&4)?1:8);if(CTRL&2)pend=1;
  }
  if((pend&&!irq&&!readreg(UC_ARM_REG_PRIMASK))||cycles>=target||step&&count){uc_emu_stop(e);return;}
- if(addr<ROM||addr>=ROM+65536){failed=1;uc_emu_stop(e);return;}
+ if(addr<ROM||addr>=ROM+capacity){failed=1;uc_emu_stop(e);return;}
  U op=((uint16_t*)flash)[(addr-ROM)/2];
  if(!(count++&31)){U sp=readreg(UC_ARM_REG_SP);if(sp<lowSP)lowSP=sp;}
  cycles+=1+((op&0xe000)==0x6000||(op&0xf000)==0xd000);
@@ -165,12 +173,13 @@ static int start(char *path){
  memset(apb,0,sizeof apb);memset(core,0,sizeof core);
  cycles=busy=irqs=bytes=pixels=wp=irq=ret=pend=waiting=nu=failed=0;uart[0]=0;lowSP=RAM+20480;
  FILE *f=fopen(path,"rb");if(!f)return 1;
- memset(flash,255,sizeof flash);size_t len=fread(flash,1,65536,f);fclose(f);
+ memset(flash,255,sizeof flash);size_t len=fread(flash,1,capacity,f);
+ int invalid=len<8||fgetc(f)!=EOF||ferror(f);fclose(f);if(invalid)return 1;
  if(uc_open(UC_ARCH_ARM,UC_MODE_THUMB|UC_MODE_MCLASS,&m))return 2;
  uc_ctl_set_cpu_model(m,UC_CPU_ARM_CORTEX_M3);
- uc_mem_map(m,ROM,65536,7);uc_mem_map(m,RAM,20480,3);
- uc_mem_write(m,ROM,flash,65536);uc_mem_protect(m,ROM,65536,5);
- U check[16384];uc_mem_read(m,ROM,check,len);if(memcmp(check,flash,len))return 3;
+ uc_mem_map(m,ROM,capacity,7);uc_mem_map(m,RAM,20480,3);
+ uc_mem_write(m,ROM,flash,capacity);uc_mem_protect(m,ROM,capacity,5);
+ U check[32768];uc_mem_read(m,ROM,check,len);if(memcmp(check,flash,len))return 3;
  uc_mmio_map(m,0x40000000,sizeof apb,rd,NULL,wr,NULL);
  uc_mmio_map(m,0xe000e000,4096,rd,(void*)1,wr,(void*)1);
  uc_hook h;uc_hook_add(m,&h,UC_HOOK_CODE,hook,NULL,1,0);
@@ -193,14 +202,18 @@ static void advance(U clocks){
  }
 }
 int main(int argc,char**argv){
- if(argc!=2||start(argv[1]))return 1;
+ if(argc==3&&!strcmp(argv[2],"128"))capacity=131072;
+ else if(argc!=2)return 1;
+ if(start(argv[1]))return 1;
  char line[200];U prior=~0u,was=0,trace;
  while(fgets(line,sizeof line,stdin)){
   U clocks,reboot;
   if(sscanf(line,"%u %u %u %u %u %u %u %u %u",&clocks,&pb,&links,&run,&tft,&step,&reboot,&trace,&control)!=9)break;
   if(reboot||(!run&&was)){if(start(argv[1]))return 3;}
   was=run;pins();if(run)advance(step?100000:clocks);pins();
-  printf("{\"cycles\":%llu,\"bytes\":%llu,\"pixels\":%llu,\"irq\":%llu,\"light\":%u,\"error\":%u,\"pa\":%u,\"pb\":%u,\"idr\":%u,\"rcc\":%u,\"spLow\":%u,\"regs\":[",cycles,bytes,pixels,irqs,light,failed,A,BOUT,(U)rd(m,0x10c08,4,NULL),RCC,lowSP);
+  printf("{\"pcOut\":%u,\"outA\":%u,\"outB\":%u,\"outC\":%u,",REG(0x1100c),outputs(0x10800),outputs(0x10c00),outputs(0x11000));
+  printf("\"pd\":%u,\"pe\":%u,\"outD\":%u,\"outE\":%u,",REG(0x1140c),REG(0x1180c),outputs(0x11400),outputs(0x11800));
+  printf("\"cycles\":%llu,\"bytes\":%llu,\"pixels\":%llu,\"irq\":%llu,\"light\":%u,\"error\":%u,\"pa\":%u,\"pb\":%u,\"idr\":%u,\"rcc\":%u,\"spLow\":%u,\"regs\":[",cycles,bytes,pixels,irqs,light,failed,A,BOUT,(U)rd(m,0x10c08,4,NULL),RCC,lowSP);
   for(int j=0;j<16;j++)printf("%s%u",j?",":"",readreg(j<13?UC_ARM_REG_R0+j:j==13?UC_ARM_REG_SP:j==14?UC_ARM_REG_LR:UC_ARM_REG_PC));
   printf("],\"uart\":\"");for(U j=0;j<nu;j++)printf("%02x",uart[j]);
   printf("\",\"trace\":[");U l=trace>4096?4096:trace,l0=wp>l?wp-l:0;

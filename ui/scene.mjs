@@ -248,7 +248,8 @@ export class Viewer {
       let obj = f.body(assembly, p)
       batch(obj.g)
       this.bodies[p.ref] = obj
-      if (p.glb && !obj.cap && !obj.lights.length) this.custom(obj, p, b)
+      if ((p.glb || p.cad) && !obj.cap && !obj.lights.length && !obj.screen && !obj.plug)
+        this.custom(obj, p, b)
       obj.g.traverse((o) => {
         if (o.isMesh && !o.userData.skip && !(obj.cap && o.material.map)) {
           o.userData.ref = p.ref
@@ -374,11 +375,17 @@ export class Viewer {
   }
   async custom(o, p, b) {
     try {
-      const { parseGLB } = await import('./external.mjs')
-      let model = await parseGLB(p.glb, p.glbw, p.glba)
+      const { parseGLB, loadCad } = await import('./external.mjs')
+      let model = p.glb ? await parseGLB(p.glb, p.glbw, p.glba) :
+        await loadCad(p.cad, p)
       if (b !== this.b) return
       this.targets = this.targets.filter((m) => m.userData.ref !== p.ref)
       o.g.clear()
+      if (!p.glb) {
+        o.g.rotation.set(0, p.bottom ? Math.PI : 0, rad(p.angle), 'ZYX')
+        const size = new T.Box3().setFromObject(model).getSize(new T.Vector3())
+        Object.assign(o, { w: size.x, h: size.y, height: size.z })
+      }
       o.g.add(model)
       model.traverse((m) => {
         if (m.isMesh) {
@@ -386,9 +393,12 @@ export class Viewer {
           this.targets.push(m)
         }
       })
+      this.r.shadowMap.needsUpdate = true
+      if (this.selected === p.ref) this.select(this.selected, this.net)
       this.dirty = true
     } catch (err) {
-      b.notes.push(p.ref + ' GLB 未能加载，沿用参数外形')
+      if (b !== this.b) return
+      b.notes.push(p.ref + ' 三维模型未能加载，沿用参数外形')
       this.act.error(err.message)
     }
   }

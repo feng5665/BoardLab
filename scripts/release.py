@@ -11,12 +11,14 @@ COMMON = set("""
 LICENSE README.md README.en.md CONTRIBUTING.md CHANGELOG.md licenses/GPL-2.0-only.txt
 assets/boardlab.svg assets/workspace.png assets/meter.png SECURITY.md THIRD_PARTY_NOTICES.md
 arm.mjs audio.mjs board.mjs firmware.mjs gerber.mjs images.mjs server.mjs zip.mjs picker.ps1
+catalog.mjs esp.mjs install-catalog.cmd install-esp.cmd scripts/catalog.py
 native/core.c native/unicorn.def native/runtime/boardlab.h native/runtime/flash.ld native/runtime/startup.c
 scripts/build.py scripts/vendor.json install-arm.cmd install-compilers.cmd start.cmd
 licenses/NAudio.txt licenses/avr8js.txt licenses/fflate.txt licenses/three.txt
 """.split())
 COMMON.update('ui/' + f for f in """
 app.mjs arm-panel.mjs arm.css avr.mjs BufferGeometryUtils.js chips.mjs debug.css debug.mjs devices.mjs
+catalog.mjs catalog.css
 engine.mjs external.mjs finish.mjs GLTFLoader.js index.html instruments.mjs library.mjs links.mjs
 logo.svg main.css mcu.mjs modules.mjs parts.mjs RoundedBoxGeometry.js scene.mjs sound.mjs
 studio.css three.core.min.js three.module.min.js

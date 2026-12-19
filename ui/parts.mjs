@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { finishes, turn, lead, contact } from './finish.mjs'
 import { mount, legacyStack } from './modules.mjs'
+import { logicPins } from './library.mjs'
 import * as T from 'three'
 import { RoundedBoxGeometry } from './RoundedBoxGeometry.js'
 export const rad = (a) => (a * Math.PI) / 180
@@ -94,6 +95,36 @@ export class Factory {
       w = 4,
       h = 3
     let m = this.m
+    // Pin coordinates already include the footprint's rotation and bottom-side mirror.
+    const along = (start, end) => {
+      if (!start || !end) return
+      const theta = Math.atan2(end.y - start.y, end.x - start.x)
+      const mirror = p.bottom ? Math.PI : 0
+      g.rotation.set(0, mirror, theta + mirror, 'ZYX')
+    }
+    if (Object.hasOwn(logicPins, p.shape)) {
+      const count = logicPins[p.shape].split(' ').length, n = count / 2
+      const dip = !!a?.hole
+      const pitch = a && b && span > 0 ? span : dip ? 2.54 : 1.27
+      const last = p.pins[count - 1]
+      const rows = last ? Math.hypot(last.x - a.x, last.y - a.y) : dip ? 7.62 : 5.4
+      along(a, b)
+      w = pitch * n
+      h = Math.max(1, rows - (dip ? 1.25 : 1.45))
+      height = dip ? 4.2 : 1.65
+      box(0, 0, height / 2 + 0.15, w, h, height - 0.3, ink, dip ? 0.36 : 0.16)
+      for (const sign of [-1, 1])
+        for (let j = 0; j < n; j++) {
+          const x = (j - (n - 1) / 2) * pitch
+          const width = Math.min(0.55, pitch * 0.46)
+          box(x, sign * rows / 2, height / 4, width, 0.28, height / 2, silver)
+          box(x, sign * (rows + h) / 4, height / 2, width, (rows - h) / 2 + 0.3, 0.2, silver)
+          if (!dip) box(x, sign * rows / 2, 0.17, width, 0.88, 0.22, silver)
+        }
+      cyl((pitch - w) / 2, -h * 0.32, height + 0.01, Math.min(0.4, pitch / 4), 0.03, 0xb1bdc6)
+      label(p.shape, 0, 0, height + 0.03, w * 0.8, h * 0.54)
+      return Object.assign(dynamic, { w, h: rows, height })
+    }
     if (p.shape === 'PORT' && /SOCKET|FEMALE/i.test(p.fp)) return mount(this, dynamic, p)
     if (['STM_A', 'STM_B', 'TFT'].includes(p.shape)) return mount(this, dynamic, p)
     if (p.shape === 'C' && /RADIAL/i.test(p.fp) && span < 3.5) {
@@ -103,19 +134,87 @@ export class Factory {
       return Object.assign(dynamic, { w: 4.5, h: 2.6, height: 4.6 })
     }
     switch (p.shape) {
+      case 'F103':
+      case 'CATALOG': {
+        const theta = rad(p.angle), c = Math.cos(theta), s = Math.sin(theta)
+        const points = p.pins.map((q) => {
+          const dx = q.x - p.x, dy = q.y - p.y
+          return [(dx * c + dy * s) * (p.bottom ? -1 : 1), dy * c - dx * s]
+        })
+        const extent = (k) => Math.max(0, ...points.map((q) => q[k])) - Math.min(0, ...points.map((q) => q[k]))
+        const module = /MCU_Module|RF_Module|WROOM|DEVKIT|MODULE|ARDUINO|GY-521|HC-SR/i.test(
+          [p.profile?.id, p.model, p.fp, p.value].join(' '),
+        )
+        const width = extent(0), depth = extent(1)
+        w = Math.max(2.6, width + (module ? 2.2 : -1))
+        h = Math.max(2.2, depth + (module ? 2.2 : -1))
+        height = module ? 3.5 : 1.35
+        if (module && depth < 1) h = Math.max(8, w * 0.6)
+        if (module && width < 1) w = Math.max(8, h * 0.6)
+        box(0, 0, 0.8, w, h, 1.1, module ? 0x178780 : ink, 0.17)
+        for (const [x, y] of points) {
+          if (module) cyl(x, y, 1.38, 0.42, 0.12, m.gold)
+          else {
+            const side = Math.abs(x) / w > Math.abs(y) / h
+            box(x, y, 0.24, side ? 1.18 : 0.27, side ? 0.27 : 1.18, 0.28, silver)
+          }
+        }
+        if (module) {
+          box(0, 0, 2.42, w * 0.72, h * 0.62, 2.1, silver, 0.24)
+          for (let j = -2; j <= 2; j++)
+            box(j * w / 8, h * 0.41, 1.39, w * 0.055, h * 0.08, 0.04, m.gold)
+        } else if (points.length) {
+          cyl(Math.sign(points[0][0]) * w * 0.36, Math.sign(points[0][1]) * h * 0.36, 1.36,
+            Math.min(0.3, w / 15), 0.02, silver)
+        }
+        label(p.model || p.value || p.ref, 0, 0, height + 0.04, w * 0.69, Math.min(h / 3, w / 4),
+          module ? '#27405a' : '#f6f8fb')
+        break
+      }
+      case 'POT': {
+        along(a, p.pins[2])
+        w = 9.5
+        h = 4.85
+        height = 6.6
+        for (const x of [-span, 0, span]) box(x, 0, 0.6, 0.46, 0.38, 1.2, silver)
+        box(0, 0, 3.1, w, h, 5.5, 0x1b7ab8, 0.32)
+        cyl(-2.55, 0, 5.94, 1.55, 0.24, 0x145285)
+        cyl(-2.55, 0, 6.28, 1.23, 0.62, m.gold)
+        box(-2.55, 0, 6.6, 2.3, 0.26, 0.03, 0x86561a).rotation.z = 0.6
+        label(p.value, 1.65, 0, 5.87, 4.5, 1.7)
+        break
+      }
+      case 'L': {
+        along(a, b)
+        w = Math.max(1, span + 0.5)
+        h = Math.max(0.8, Math.min(w, (a?.h || 1) * 1.45))
+        height = Math.min(h, 3.4)
+        box(0, 0, height / 2 + 0.09, w * 0.91, h, height, 0x535f68, 0.12)
+        for (let k of [-1, 1])
+          box(k * span / 2, 0, height / 3, 0.45, h * 0.92, height * 0.65, silver)
+        if (a?.hole) {
+          for (let j = -4; j <= 4; j++)
+            box(j * w * 0.078, 0, height / 2 + 0.1, w * 0.055, h + 0.15, height + 0.13, 0xb46631, 0.09)
+        } else label(p.value, 0, 0, height + 0.11, w * 0.78, h * 0.52)
+        break
+      }
       case 'R':
+      case 'SCHOTTKY':
+      case 'ZENER':
       case 'D': {
-        if (a && b) g.rotation.z = Math.atan2(b.y - a.y, b.x - a.x)
-        let d = p.shape === 'D',
+        let d = p.shape !== 'R',
           smd = !a?.hole || !b
+        if (d && a?.num === p.order[1]) along(b, a)
+        else along(a, b)
         if (smd) {
           w = span + 1
           h = a?.h || 1
           box(0, 0, 0.45, w, h, 0.7, ink, 0.1)
           for (let k of [-1, 1]) box((k * span) / 2, 0, 0.44, 0.4, h + 0.05, 0.8, silver)
+          if (d) box(span * 0.26, 0, 0.81, span * 0.13, h * 0.91, 0.04, ivory)
+          if (!d && p.amount === 0) label('0', 0, 0, 0.81, span * 0.45, h * 0.78)
           break
         }
-        g.rotation.z = Math.atan2(b.y - a.y, b.x - a.x)
         let l = Math.min(span * 0.674, d ? 4.1 : 6.21),
           r = d ? 1 : Math.min(1.16, l * 0.237),
           z = r + 0.31
@@ -166,7 +265,8 @@ export class Factory {
           d ? 0xb25023 : 0xbca579,
         ).rotation.y = Math.PI / 2
         if (d) band(l * 0.33, r + 0.016, l * 0.126, m.case)
-        else if (p.amount > 0) {
+        else if (p.amount === 0) band(0, r * 0.95, l * 0.12, black)
+        else if (p.amount > 0 && Number.isFinite(p.amount)) {
           let palette = [
             0x181717, 0x713421, 0xa51e16, 0xdb5917, 0xe5b81c, 0x176344, 0x2656a6, 0x774088, 0x898587,
             0xeceada,
@@ -246,7 +346,24 @@ export class Factory {
         label('●    ' + p.ref, 0, -1.48, 7.78, 6, 1.2, '#a3b0b1')
         break
       }
+      case 'PNP':
+      case 'NMOS':
+      case 'PMOS':
       case 'NPN': {
+        if (a && b && !a.hole && p.pins.length === 3) {
+          along(a, b)
+          w = 2.95
+          h = 2.6
+          height = 1.2
+          box(0, 0.36, 0.73, w, 1.38, 0.97, ink, 0.12)
+          for (const k of [-1, 0, 1]) {
+            const side = k ? -1 : 1
+            box(k * span / 2, 0.36 + side * 1.02, 0.21, 0.4, 0.86, 0.24, silver)
+            box(k * span / 2, 0.36 + side * 0.73, 0.44, 0.4, 0.3, 0.5, silver)
+          }
+          label(p.shape, 0, 0.36, 1.23, 2.25, 0.9)
+          break
+        }
         w = 5.15
         h = 3.7
         height = 7.8
@@ -259,7 +376,7 @@ export class Factory {
         s.lineTo(2.4, -1.35)
         s.bezierCurveTo(3, 3.55, -3, 3.55, -2.4, -1.35)
         this.obj(g, new T.ExtrudeGeometry(s, { depth: 4.8, bevelEnabled: false }), ink, 0, 0, 3)
-        label('E B C', 0, 0.05, 7.83, 4.8, 1.4)
+        label(p.shape, 0, 0.05, 7.83, 4.8, 1.4)
         break
       }
       case 'SW': {

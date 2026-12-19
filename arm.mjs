@@ -11,13 +11,17 @@ const src = path.resolve('native/runtime'),
   items = new Map(),
   cpus = new Map()
 const hash = (x) => createHash('sha256').update(x).digest('hex')
-export function decodeArm(data, ext, address) {
-  let buf = Buffer.alloc(65536, 255),
+function capacity(chip = 'STM32F103C8') {
+  if (!/^STM32F103[CRV][8B]$/.test(chip)) throw Error('不支持此 STM32 固件目标')
+  return chip.endsWith('B') ? 128 : 64
+}
+export function decodeArm(data, ext, address, chip) {
+  let buf = Buffer.alloc(capacity(chip) * 1024, 255),
     seen = new Set(),
     last = 0
   function put(a, x) {
     let p = a - base
-    if (!Number.isInteger(p) || p < 0 || p + x.length > buf.length) throw Error('Flash 越界 · 64 KiB')
+    if (!Number.isInteger(p) || p < 0 || p + x.length > buf.length) throw Error('Flash 越界 · ' + capacity(chip) + ' KiB')
     for (let b of x) {
       if (seen.has(p)) throw Error('镜像地址重叠')
       seen.add(p)
@@ -47,7 +51,7 @@ export function decodeArm(data, ext, address) {
       if (
         (len && at + len > data.length) ||
         mem < len ||
-        !((v >= base && v + mem <= base + 65536) || (v >= 0x20000000 && v + mem <= 0x20005000))
+        !((v >= base && v + mem <= base + buf.length) || (v >= 0x20000000 && v + mem <= 0x20005000))
       )
         throw Error('ELF 段越界')
       if (len) put(a, data.subarray(at, at + len))
@@ -85,18 +89,20 @@ export function decodeArm(data, ext, address) {
   return buf.subarray(0, last)
 }
 export function probe(opts, sha, backend) {
-  if (opts.chip !== 'STM32F103C8' || !['100', '400', '1000', '4000'].includes(String(opts.khz)))
+  if (!opts.chip || !['100', '400', '1000', '4000'].includes(String(opts.khz)))
     throw Error('芯片或速率不匹配')
+  const kib = capacity(opts.chip)
   let cmd =
     'STM32_Programmer_CLI -c port=SWD freq=' + opts.khz + ' sn=<ST-LINK-SN> -w flash.bin 0x08000000 -v'
   if (opts.cancel) return '已取消'
   if (opts.op === 'plan') return '仅离线预览 · 严禁直接执行\n' + cmd + '\nSHA256 ' + sha
   if (!backend) throw Error('未指定探针，未连接实体目标')
-  if (backend.id !== 0x410 || backend.kib !== 64 || backend.sha !== sha) throw Error('模拟校验失败')
+  if (backend.id !== 0x410 || backend.kib !== kib || backend.sha !== sha) throw Error('模拟校验失败')
   return '模拟回读一致'
 }
 export async function arm(o) {
   if (['compile', 'load'].includes(o.op)) {
+    const chip = o.chip ?? 'STM32F103C8', kib = capacity(chip)
     let dir = await fs.mkdtemp(path.join(os.tmpdir(), 'BoardLab-')),
       log = '',
       bin
@@ -108,8 +114,10 @@ export async function arm(o) {
       )
         throw Error('只支持包含 boardlab.h 的单个 C 文件')
       await fs.writeFile(path.join(dir, 'app.c'), o.code)
-      for (let f of ['startup.c', 'boardlab.h', 'flash.ld'])
+      for (let f of ['startup.c', 'boardlab.h'])
         await fs.copyFile(path.join(src, f), path.join(dir, f))
+      const linker = await fs.readFile(path.join(src, 'flash.ld'), 'utf8')
+      await fs.writeFile(path.join(dir, 'flash.ld'), linker.replace('LENGTH = 64K', 'LENGTH = ' + kib + 'K'))
       async function tool(name, ...args) {
         log += 'arm-none-eabi-' + name + ' ' + args.join(' ') + '\n'
         try {
@@ -153,14 +161,14 @@ export async function arm(o) {
       )
       await tool('size', 'app.elf')
       await tool('objcopy', '-O', 'ihex', 'app.elf', 'app.hex')
-      bin = decodeArm(await fs.readFile(path.join(dir, 'app.elf')), 'elf')
-    } else bin = decodeArm(Buffer.from(o.data, 'base64'), o.ext, o.address)
+      bin = decodeArm(await fs.readFile(path.join(dir, 'app.elf')), 'elf', undefined, chip)
+    } else bin = decodeArm(Buffer.from(o.data, 'base64'), o.ext, o.address, chip)
     const id = randomUUID(),
       sha = hash(bin)
     await fs.writeFile(path.join(dir, 'flash.bin'), bin)
-    items.set(id, { dir, sha, bin })
+    items.set(id, { dir, sha, bin, chip, kib })
     if (items.size > 50) items.delete(items.keys().next().value)
-    return { id, sha, size: bin.length, log: log + dir }
+    return { id, sha, chip, kib, size: bin.length, log: log + dir }
   }
   if (o.op === 'dispose') {
     cpus.get(o.token)?.kill()
@@ -191,6 +199,7 @@ export async function arm(o) {
   }
   const item = items.get(o.id)
   if (!item) throw Error('请先编译或导入')
+  if (o.chip && item.chip !== o.chip) throw Error('固件与当前芯片不匹配')
   if (o.op === 'plan') return { log: probe(o, item.sha) }
   if (o.op !== 'burn') throw Error('不允许实体操作')
   let image = await fs.readFile(path.join(item.dir, 'flash.bin'))
@@ -201,7 +210,7 @@ export async function arm(o) {
   } catch {
     throw Error('请先运行 install-arm.cmd 安装可选的 STM32 后端')
   }
-  const c = spawn(path.resolve('native/BoardCPU.exe'), ['flash.bin'], {
+  const c = spawn(path.resolve('native/BoardCPU.exe'), item.kib === 128 ? ['flash.bin', '128'] : ['flash.bin'], {
       cwd: item.dir,
       windowsHide: true,
     }),

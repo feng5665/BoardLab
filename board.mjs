@@ -301,6 +301,8 @@ export function boards(path) {
           fields.Value ||
           fields.Resistance ||
           fields.Capacitance ||
+          fields.Inductance ||
+          fields['Zener Voltage'] ||
           (!fields.Name?.startsWith('=') && fields.Name) ||
           model
         let p = {

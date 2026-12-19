@@ -5,7 +5,10 @@ import { Sound } from './sound.mjs'
 import { Workbench } from './debug.mjs'
 import { Viewer } from './scene.mjs'
 import { Engine } from './engine.mjs'
-import { bind, roles, quantity } from './library.mjs'
+import { catalogUI, espUI } from './catalog.mjs'
+import {
+  bind, roles, quantity, modelNames, padRole, capability, espTarget, mappingIssue, validAmount, diodeTypes, valuedTypes,
+} from './library.mjs'
 import { Trace, coilSignal } from './instruments.mjs'
 const $ = (id) => document.getElementById(id),
   txt = (id, val) => ($(id).textContent = val),
@@ -86,6 +89,26 @@ let arm,
   boot = false
 const pBy = (r) => b.parts.find((p) => p.ref === r),
   qBy = (k) => b.pads.find((p) => p.key === k)
+const selectedPart = () => b && pBy(ref)
+espUI(selectedPart)
+const cadFields = ['cadAngle','cadTilt','cadRoll','cadX','cadY','cadZ','cadScale']
+catalogUI(selectedPart, (part, profile, cad, pose, manual) => {
+  if (!part || part !== selectedPart()) return
+  const prior = lib[part.instance] || lib[part.signature] || {}
+  const settings = { ...prior, type: part.type, shape: part.shape, order: part.order, value: part.value }
+  if (profile) {
+    const source = { ...raw.parts.find((q) => q.ref === ref), profile }
+    const nums = Object.keys(profile.pins)
+    if (manual) source.pins = nums.map((num) => ({ num }))
+    const probe = bind({ uuid: b.uuid, notes: [], parts: [source] }).parts[0]
+    const order = manual ? probe.order.map((n) => manual[nums.indexOf(n)]) : probe.order
+    if (probe.problem || order.some((n) => !n)) return say(probe.problem || '请核对脚号')
+    Object.assign(settings, { profile, type: probe.type, shape: probe.shape, order, cad: probe.cad })
+  }
+  if (cad) Object.assign(settings, pose, { cad, glb: undefined })
+  lib[part.instance] = settings
+  save()
+})
 const pinOptions = () =>
   b.parts.flatMap((p) => p.pins.map((q) => [q.key, q.key + ' · ' + (q.net || 'NC')]))
 function measure(q) {
@@ -368,24 +391,38 @@ function select(r, open = true) {
       p.fp,
       (p.bottom ? '底层' : '顶层') + ' ' + p.angle + '°',
       p.x.toFixed(2) + ', ' + p.y.toFixed(2) + ' mm',
-      p.problem || (p.glb ? '用户 GLB' : '参数化替代外形'),
+      p.problem || (p.glb ? '用户 GLB' : p.cad ? '本地三维模型' : '参数化替代外形'),
     ].join('  /  '),
   )
   $('instance').checked = !!lib[p.instance]
+  $('support').hidden = !capability(p)
+  txt('support', [p.profile?.id.split(':')[1], capability(p)].filter(Boolean).join(' · '))
+  $('partEsp').hidden = !espTarget(p)
+  $('cadRow').hidden = !p.cad
+  $('noCad').checked = false
+  for (const field of cadFields) $(field).value = p[field]
+  txt('cadName', p.cad || '')
   $('etype').value = p.type
   $('shape').value = p.shape
   $('value').value = p.value
   $('order').value = p.order.join(',')
+  $('wiper').value = p.wiper ?? 50
+  txt('wiperValue', $('wiper').value + '%')
   $('etype').onchange()
   $('pinlist').replaceChildren()
   for (let q of p.pins) {
-    let el = button($('pinlist'), q.num + '  ' + (q.net || 'NC'), () => {
+    let el = button($('pinlist'), '', () => {
       view.select(r, q.net)
       txt('nettag', r + '.' + q.num + ' / ' + (q.net || 'NC'))
       probes[0] = q.key
       $('m0').value = q.key
       view.mark(probes)
     })
+    const role = padRole(p, q.num)
+    const name = [q.num, role, q.net || 'NC'].filter(Boolean).join(' ')
+    const label = document.createElement('span')
+    label.textContent = el.title = name
+    el.append(label, document.createElement('output'))
     el.dataset.pin = q.key
   }
   updateFault()
@@ -398,8 +435,30 @@ $('find').oninput = () => {
 $('find').onkeydown = (e) => {
   if (e.key === 'Enter') $('find').blur()
 }
-for (let id of ['shape', 'etype']) options($(id), Object.keys(roles))
-$('etype').onchange = () => txt('role', '按模型顺序输入实际脚号，用逗号分隔。' + roles[$('etype').value])
+for (let id of ['shape', 'etype'])
+  options($(id), Object.keys(roles).map((t) => [t, modelNames[t] ? t + ' · ' + modelNames[t] : t]))
+$('etype').onchange = (event) => {
+  const type = $('etype').value
+  if (event && $('shape').value === 'UNKNOWN') $('shape').value = type
+  $('wiperRow').hidden = type !== 'POT'
+  let hint = '按模型顺序输入实际脚号，用逗号分隔。' + roles[type]
+  if (type === 'AVR' && selectedPart()?.avrVariant)
+    hint = 'ATmega328P · ' + selectedPart().avrVariant + ' · 按封装或开发板的物理脚号顺序填写'
+  if (type === 'ZENER') {
+    const v = quantity($('value').value, type)
+    if (validAmount(type, v)) hint += '。稳压值 ' + v + ' V'
+  }
+  txt('role', hint)
+}
+$('value').oninput = () => $('etype').onchange()
+$('wiper').oninput = () => {
+  const percent = +$('wiper').value
+  txt('wiperValue', percent + '%')
+  const p = pBy(ref)
+  if (p.type !== 'POT') return
+  p.wiper = percent
+  sim?.setWiper(ref, percent)
+}
 function save() {
   try {
     localStorage.boardlabPublicModels = JSON.stringify(lib)
@@ -419,6 +478,13 @@ click('map', async () => {
     .filter(Boolean)
   if (!order.length || order.some((n) => !p.pins.some((q) => q.num === n)))
     return say('请核对实际引脚号')
+  const type = $('etype').value
+  const issue = mappingIssue(type, order)
+  if (p.cad && !$('noCad').checked && !(+$('cadScale').value > 0 && +$('cadScale').value <= 1000))
+    return say('模型比例需要大于 0 且不超过 1000')
+  if (issue) return say(issue)
+  if (valuedTypes.includes(type) && !validAmount(type, quantity($('value').value, type)))
+    return say('请核对器件参数及单位')
   let glb = $('noglb').checked ? undefined : p.glb,
     glbw = +$('glbw').value,
     glba = +$('glba').value
@@ -444,11 +510,15 @@ click('map', async () => {
     return say('实际脚号不可重复')
   if (!$('instance').checked) delete lib[p.instance]
   lib[$('instance').checked ? p.instance : p.signature] = {
+    profile: p.profile,
+    cad: $('noCad').checked ? '' : p.cad,
+    ...Object.fromEntries(cadFields.map((field) => [field, +$(field).value])),
     glb,
     glbw,
     glba,
     order,
-    type: $('etype').value,
+    type,
+    wiper: type === 'POT' ? +$('wiper').value : undefined,
     shape: $('shape').value,
     value: $('value').value,
   }
@@ -470,7 +540,10 @@ $('libfile').onchange = async () => {
         !Array.isArray(e.order) ||
         !Object.hasOwn(roles, e.type) ||
         !Object.hasOwn(roles, e.shape) ||
-        typeof e.value !== 'string'
+        typeof e.value !== 'string' ||
+        (e.cad != null && typeof e.cad !== 'string') ||
+        (e.profile != null && (typeof e.profile.id !== 'string' || !e.profile.pins ||
+          typeof e.profile.pins !== 'object' || Object.values(e.profile.pins).some((v) => typeof v !== 'string')))
       )
         throw Error('映射文件无效')
     lib = { ...lib, ...data }
@@ -487,7 +560,7 @@ function updateFault() {
     $('fa'),
     ['value', 'flip'].includes(op)
       ? b.parts
-          .filter((p) => (op === 'flip' ? ['D', 'LED'] : ['R', 'C']).includes(p.type))
+          .filter((p) => !p.problem && (op === 'flip' ? diodeTypes : valuedTypes).includes(p.type))
           .map((p) => [p.ref, p.ref + ' · ' + p.value])
       : pinOptions(),
   )
@@ -499,11 +572,12 @@ click('apply', () => {
   let op = $('op').value,
     a = $('fa').value,
     z = $('fb').value,
-    val = quantity($('newval').value)
+    type = pBy(a)?.type,
+    val = quantity($('newval').value, type)
   if (
     !a ||
     (op === 'short' && (!z || a === z)) ||
-    (op === 'value' && (!(val > 0) || !Number.isFinite(val)))
+    (op === 'value' && !validAmount(type, val))
   )
     return say('请检查目标与参数')
   edits.push({
@@ -536,6 +610,8 @@ function report() {
     b.name + '   /   ' + b.title,
     b.w.toFixed(3) + ' × ' + b.h.toFixed(3) + ' mm   ·   厚 ' + b.thick.toFixed(3) + ' mm',
     b.parts.length + ' 元件   /   ' + pins.length + ' 引脚   /   ' + b.nets.length + ' 网络',
+    '本地三维匹配 ' + b.parts.filter((p) => p.cad && !p.glb).length +
+      ' 个   /   仅资料或独立固件 ' + b.parts.filter((p) => p.type === 'CATALOG').length + ' 个',
     b.lines.length +
       ' 条铜线   /   ' +
       b.pads.filter((q) => q.hole).length +
@@ -553,7 +629,7 @@ function report() {
     '未匹配或缺参 ' +
       miss.length +
       ' 个   /   参数化三维替代 ' +
-      b.parts.filter((p) => !p.glb).length +
+      b.parts.filter((p) => !p.glb && !p.cad).length +
       ' 个',
     '电源  ' + $('rails').textContent,
     '铜层几何检查 · 双面铜线与焊盘近似，已解析 ' +
@@ -580,7 +656,7 @@ function loadBoard(data) {
   ref = ''
   arm?.destroy()
   arm = null
-  b.armMode = b.parts.some((p) => p.type === 'STM_A' || p.type === 'TFT' || p.type === 'STM_B')
+  b.armMode = b.parts.some((p) => ['F103', 'STM_A', 'STM_B'].includes(p.type))
   let binding = modules(b)
   if (b.armMode) b.notes.push(...binding.issues)
   if (!b.armMode && b.parts.some((p) => ['OLED', 'LCD', 'IMU', 'AVR'].includes(p.type)))
@@ -590,7 +666,8 @@ function loadBoard(data) {
   $('inspect3').hidden = !b.parts.length
   $('cold').hidden = !b.armMode
 
-  document.querySelector('[data-tab=play]').hidden = !b.armMode
+  const showDisplay = b.armMode && !!binding.parts[2]
+  document.querySelector('[data-tab=play]').hidden = !showDisplay
   $('speed').value = b.armMode ? '1' : '.05'
   txt('accuracy', b.armMode ? 'Thumb · HSI 8 MHz / SPI1' : '混合瞬态 · 2 µs / 步')
   conf = {}
@@ -626,7 +703,7 @@ function loadBoard(data) {
   $('debug').onclick = () => (arm ? arm.toggle() : labUI.open($('dock').hidden))
   setupKeys()
   rebuild()
-  showTab(arm ? 'play' : 'meters')
+  showTab(showDisplay ? 'play' : 'meters')
   options(
     $('refs'),
     b.parts.map((p) => p.ref),
@@ -728,7 +805,7 @@ $('zipfile').onchange = () => {
 function help() {
   dialog(
     '使用文档',
-    '打开工程　选择 .eprj3 和配套目录，或选择完整 ZIP。打开文件夹会读取其中的工程文件。单独导入 .epcb2 时可能缺少库和原理图。Gerber 只供查看几何。\n\n查看　拖动旋转，右键平移，滚轮缩放。点击器件检查脚序，点击引脚追踪网络。选择表笔后点焊盘测量。\n\n仿真　先核对器件与模型，设置电源正负端和电压，再上电。数字键 1–9 按位号顺序操作开关。故障改动只影响当前副本。\n\n固件　核对 MCU 型号、供电及映射，导入 ELF、HEX 或 BIN，点击虚拟烧录后运行。编译需要外部工具链。STM32 执行需要先运行 install-arm.cmd。\n\n仅打开可信文件。模型和测量结果不能替代实测或制造审查。',
+    '打开工程　选择 .eprj3 和配套目录，或选择完整 ZIP。打开文件夹会读取其中的工程文件。单独导入 .epcb2 时可能缺少库和原理图。Gerber 只供查看几何。\n\n查看　拖动旋转，右键平移，滚轮缩放。点击器件检查脚序，点击引脚追踪网络。选择表笔后点焊盘测量。\n\n仿真　先核对器件与模型，设置电源正负端和电压，再上电。数字键 1–9 按位号顺序操作开关。故障改动只影响当前副本。\n\n固件　核对 MCU 型号、供电及映射，导入 ELF、HEX 或 BIN，点击虚拟烧录后运行。编译需要外部工具链。STM32F103 执行需要先运行 install-arm.cmd。\n\n器件库　运行 install-catalog.cmd 后重启。在「器件与模型 → 查找模型」中核对脚号、匹配静态外形。可把 STEP、STP 或 3DS 放入 tools/models。只有带电气模型或固件后端的器件能参与仿真。\n\nESP 固件　运行 install-esp.cmd 后选择 ESP32、S3 或 C3 和整片 Flash BIN。独立串口控制台不联动 PCB 引脚。\n\n仅打开可信文件。模型和测量结果不能替代实测或制造审查。',
   )
 }
 click('help', help)
@@ -892,7 +969,7 @@ function paint() {
                 ? '超过常用低压模型范围'
                 : sim.U.some((u) => Math.abs(u) > conf.volts + 1)
                   ? '节点超出供电范围'
-                  : ''
+                  : b.parts.some((p) => p.type === 'CATALOG') ? '部分器件仅匹配引脚和外形' : ''
   txt(
     'warn',
     arm?.warning ||
@@ -914,8 +991,8 @@ function paint() {
   } else if (tab === 'part')
     each('[data-pin]', (el) => {
       let q = qBy(el.dataset.pin)
-      el.textContent =
-        q.num + ' ' + (q.net || 'NC') + (sim ? ' ' + sim.read(q.key).toFixed(2) + 'V' : '')
+      const reading = sim ? sim.read(q.key).toFixed(2) + 'V' : ''
+      if (el.lastChild.textContent !== reading) el.lastChild.textContent = reading
     })
   else if (tab === 'fault')
     txt(
@@ -943,7 +1020,7 @@ function tick(t) {
         !paused &&
         (power ||
           sim.caps.some((c) => Math.abs(c.u) > 0.0001) ||
-          sim.buzz.some((b) => Math.abs(b.i) > 1e-6) ||
+          sim.coils.some((b) => Math.abs(b.i) > 1e-6) ||
           keys.size ||
           sim.power)
       ) {

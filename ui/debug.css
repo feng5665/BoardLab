@@ -157,6 +157,9 @@
 #dock .mini {
   width: 79px;
 }
+#dock #temperature, #dock #lux {
+  width: 98px;
+}
 #dock #targetChip {
   max-width: 146px;
 }

@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="debug.css" />
     <link rel="stylesheet" href="arm.css" />
     <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="catalog.css" />
     <link rel="icon" href="logo.svg" />
     <script type="importmap">
       { "imports": { "three": "./three.module.min.js" } }
@@ -53,6 +54,7 @@
     <section id="start">
       <div class="start-top">
         <img src="logo.svg" alt="" /><strong>BoardLab</strong><sup>3.1.1</sup><i></i>
+        <button id="startLibrary">器件与三维库</button><button id="startEsp">ESP 固件</button>
         <button id="docs">使用文档</button><button id="settings">设置</button
         ><button id="about">关于 BoardLab</button>
       </div>
@@ -184,10 +186,27 @@
             </div>
             <div id="part" hidden>
               <div class="row">
-                <strong>器件检查</strong><i></i
+                <strong>器件检查</strong><button id="browseParts">查找模型</button><i></i
                 ><select id="ref"></select>
               </div>
               <div id="summary"></div>
+              <div id="support" hidden></div>
+              <button id="partEsp" hidden>打开 ESP 固件控制台</button>
+              <details id="cadRow" hidden>
+                <summary id="cadName"></summary>
+                <label>模型比例 ×<input type="number" id="cadScale" value="1" step="any" min="0.000001" max="1000" /></label>
+                <label>X 轴旋转 °<input type="number" id="cadTilt" value="0" /></label>
+                <label>Y 轴旋转 °<input type="number" id="cadRoll" value="0" /></label>
+                <label>Z 轴旋转 °<input type="number" id="cadAngle" value="0" /></label>
+                <label>X 偏移 mm<input type="number" id="cadX" value="0" step="0.1" /></label>
+                <label>Y 偏移 mm<input type="number" id="cadY" value="0" step="0.1" /></label>
+                <label>底面偏移 mm<input type="number" id="cadZ" value="0" step="0.1" /></label>
+                <label><input type="checkbox" id="noCad" />改用参数化外形</label>
+              </details>
+              <label id="wiperRow" hidden>滑动端
+                <input type="range" id="wiper" min="0" max="100" step="1" value="50" />
+                <output id="wiperValue" for="wiper">50%</output>
+              </label>
               <div id="pinlist"></div>
               <hr />
               <strong>可复用模型映射</strong><small>相同型号、封装及标称值共用，保存后重新载入</small>
@@ -218,7 +237,7 @@
                   <option value="open">断开引脚</option>
                   <option value="short">焊盘连锡</option>
                   <option value="flip">反接二极管</option>
-                  <option value="value">修改阻容值</option>
+                  <option value="value">修改阻值、容值、电感或稳压值</option>
                 </select></label
               >
               <label>目标<select id="fa"></select></label
@@ -250,9 +269,54 @@
         <option value=".1">0.1 ×</option>
         <option value=".25">0.25 ×</option>
         <option value="1">1 × 目标</option></select
-      ><button id="help">使用帮助</button>
+      ><button id="library">器件库</button><button id="espOpen">ESP 固件</button><button id="help">使用帮助</button>
     </footer>
     <input type="file" accept=".zip" id="zipfile" hidden />
+    <dialog id="catalogDialog">
+      <div class="row"><strong>器件与三维库</strong><span id="catalogStats"></span><i></i>
+        <button id="catalogClose">关闭</button></div>
+      <div class="row catalogSearch">
+        <select id="catalogKind" aria-label="资料类别">
+          <option value="all">全部资料</option><option value="mcu">单片机与模块</option>
+          <option value="pins">器件引脚</option><option value="models">三维外形</option>
+          <option value="proteus">Proteus 本地库</option>
+        </select>
+        <input id="catalogQuery" type="search" placeholder="输入器件型号、封装或模块名称" aria-label="查找器件" />
+        <button data-query="STM32">STM32</button><button data-query="ESP32">ESP32</button>
+        <button data-query="Arduino">Arduino</button><button data-query="Sensor">传感器</button>
+      </div>
+      <div class="catalogGrid">
+        <section><div id="catalogResults"></div>
+          <div class="row"><span id="catalogPage"></span><i></i>
+            <button id="catalogPrev">上一页</button><button id="catalogNext">下一页</button></div>
+        </section>
+        <section>
+          <strong id="catalogName"></strong><small id="catalogInfo"></small>
+          <div id="cadPreview"></div>
+          <div class="row"><small id="cadSize"></small><i></i>
+            <button id="cadFlip">X +90°</button><button id="cadRollBtn">Y +90°</button>
+            <button id="cadTurn">Z +90°</button><button id="cadSide">切换视角</button></div>
+          <div id="catalogPins"></div>
+            <input id="manualPins" type="text" aria-label="按资料顺序填写实际脚号" placeholder="按上方顺序填实际脚号，用逗号分隔" hidden />
+          <small id="catalogHint"></small>
+          <div class="row"><button id="applyPins" class="primary">绑定器件资料</button>
+            <button id="applyModel">仅用此外形</button></div>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="espDialog">
+      <div class="row"><strong>ESP 固件控制台</strong><i></i><button id="espClose">关闭并停止</button></div>
+      <p>独立模拟器 · 使用自带电源和虚拟串口，不联动 PCB 引脚。仅运行可信镜像。</p>
+      <div class="row"><select id="espTarget" aria-label="芯片型号"><option value="esp32">ESP32</option>
+        <option value="esp32s3">ESP32-S3</option><option value="esp32c3">ESP32-C3</option></select>
+        <input id="espFile" type="file" accept=".bin" aria-label="整片 Flash 镜像" />
+        <button id="espRun" class="primary">虚拟烧录并运行</button><button id="espStop">停止</button></div>
+      <small>选择包含引导、分区表和应用的整片 BIN，大小为 2、4、8 或 16 MiB。首次使用请运行 install-esp.cmd。</small>
+      <pre id="espLog"></pre>
+      <div class="row"><input id="espInput" placeholder="发送到 UART0，回车发送" maxlength="256" />
+        <button id="espSend">发送</button></div>
+      <small id="espState"></small>
+    </dialog>
     <dialog id="modal">
       <div class="row"><strong id="title"></strong><i></i><button id="close">关闭</button></div>
       <div id="content"></div>

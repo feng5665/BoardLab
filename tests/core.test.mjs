@@ -5,23 +5,25 @@ import assert from 'node:assert/strict'
 import { boards } from '../board.mjs'
 import { zipSync, strToU8, unzipSync } from '../zip.mjs'
 import { Engine } from '../ui/engine.mjs'
-import { bind } from '../ui/library.mjs'
+import { bind, quantity, espTarget, fitFootprint, padRole, compatiblePins } from '../ui/library.mjs'
 import { Trace, frequency } from '../ui/instruments.mjs'
 import { decode } from '../images.mjs'
 import { decodeArm } from '../arm.mjs'
 import { Runtime } from '../ui/mcu.mjs'
 import { edges } from '../ui/arm-panel.mjs'
 import { device } from '../ui/devices.mjs'
-import { wiring } from '../ui/links.mjs'
+import { wiring, modules, f103Pins } from '../ui/links.mjs'
+import { validateFlash } from '../esp.mjs'
+import { Catalog } from '../catalog.mjs'
 import { randomUUID } from 'node:crypto'
 
-function makeDivider() {
+function makeDivider(fpName = 'RES-AXIAL', values = { Value: '1k' }) {
   const rows = []
   const row = (type, id, value) =>
     rows.push(JSON.stringify({ type, id, ticket: 1 }) + '||' + JSON.stringify(value) + '|')
   const fp = randomUUID()
   row('DOCHEAD', 'fp', { docType: 'FOOTPRINT', uuid: fp })
-  row('META', 'meta', { title: 'RES-AXIAL' })
+  row('META', 'meta', { title: fpName })
   for (let i = 1; i <= 2; i++)
     row('PAD', 'pad' + i, {
       num: String(i),
@@ -36,7 +38,7 @@ function makeDivider() {
   row('POLY', 'outline', { layerId: 11, path: ['R', 0, 900, 1800, 900] })
   for (let i = 0; i < 2; i++) {
     let id = 'component' + i
-    row('COMPONENT', id, { x: 300 + i * 900, y: 450, attrs: { Footprint: fp, Value: '1k' } })
+    row('COMPONENT', id, { x: 300 + i * 900, y: 450, attrs: { Footprint: fp, ...values } })
     row('ATTR', 'ref' + i, { key: 'Designator', value: 'R' + (10 + i), parentId: id })
     for (let k = 1; k <= 2; k++)
       row('PAD_NET', JSON.stringify(['pad', id, k, 'pad' + k]), { padNet: ['V', 'MID', 'G'][i + k - 1] })
@@ -69,6 +71,192 @@ test('Pro ZIP, copper connectivity, measured divider and reversible faults', () 
     assert.ok(Math.abs(read([]) - 2.5) < 0.01)
   }
 })
+function circuit(rows, lib) {
+  const parts = rows.map(([ref, model, nets, value = model, fp = '', nums]) => ({
+    ref, model, fp, value,
+    pins: nets.map((net, i) => {
+      const num = nums?.[i] ?? String(i + 1)
+      return { num, ref, net, key: ref + '.' + num }
+    }),
+  }))
+  return bind({ uuid: 'test', parts, pads: parts.flatMap((p) => p.pins), notes: [] }, lib)
+}
+const dc = { pos: 'V', neg: 'G', volts: 5 }
+function simulate(rows, edits = [], lib) {
+  const b = circuit(rows, lib)
+  assert.deepEqual(b.notes, [])
+  const sim = new Engine(b, dc, edits).run(0.4)
+  assert.equal(sim.errors, 0)
+  return sim
+}
+function near(actual, expected, delta = 0.01) {
+  assert.ok(Math.abs(actual - expected) < delta, actual + ' differs from ' + expected)
+}
+
+test('Pro inductance attributes, units and zero-ohm links', () => {
+  const [raw] = boards(Buffer.from(makeDivider('IND-SMD', { Inductance: '4u7H' })))
+  const part = bind(raw).parts[0]
+  assert.equal(part.type, 'L')
+  near(part.amount, 4.7e-6, 1e-14)
+  near(quantity('10 µH', 'L'), 1e-5, 1e-14)
+  assert.ok(Number.isNaN(quantity('10uF', 'L')))
+  assert.ok(Number.isNaN(quantity('10mH', 'R')))
+  assert.equal(quantity('4K7Ω', 'R'), 4700)
+  assert.equal(quantity('1N4733A-TR', 'ZENER'), 5.1)
+  assert.equal(quantity('1N4761A', 'ZENER'), 75)
+  assert.equal(quantity('BZX55C6V8', 'ZENER'), 6.8)
+  assert.ok(Number.isNaN(quantity('1N4762A', 'ZENER')))
+  const rows = [['R1', '0R', ['V', 'OUT']], ['R2', '1k', ['OUT', 'G']]]
+  near(simulate(rows).read('OUT'), 5)
+  near(simulate(rows, [{ op: 'value', a: 'R2', value: 0 }]).read('OUT'), 5 * 0.04 / 0.58)
+})
+
+test('pin validation and explicit mapping override automatic BJT and diode orders', () => {
+  const rows = [
+    ['Q1', 'MMBT3906', ['B', 'E', 'C'], 'PNP', 'SOT-23'],
+    ['D1', 'SS14', ['G', 'V'], 'SS14', 'SMA', ['K', 'A']],
+    ['U1', '74HC138D', Array(14).fill('G')],
+    ['L1', '0H', ['V', 'G']],
+    ['D2', 'ZENER', ['V', 'G']],
+    ['U2', '74HC140', Array(14).fill('G')],
+  ]
+  const { parts } = circuit(rows)
+  assert.deepEqual(parts[0].order, ['2', '1', '3'])
+  assert.deepEqual(parts[1].order, ['A', 'K'])
+  assert.match(parts[2].problem, /16/)
+  assert.match(parts[3].problem, /参数/)
+  assert.match(parts[4].problem, /稳压/)
+  assert.equal(parts[5].type, 'UNKNOWN')
+  const lib = {
+    [parts[0].signature]: { order: ['1', '2', '3'] },
+    [parts[1].instance]: { order: ['K', 'K'] },
+  }
+  const mapped = circuit(rows, lib)
+  assert.deepEqual(mapped.parts[0].order, ['1', '2', '3'])
+  assert.match(mapped.parts[1].problem, /不同/)
+  const numbers = Array.from({ length: 14 }, (_, j) => String(j + 2))
+  const odd = [['U1', '74HC04', Array(14).fill('G'), '', 'DIP', numbers]]
+  const u = circuit(odd).parts[0]
+  assert.match(u.problem, /手动映射/)
+  assert.deepEqual(circuit(odd, { [u.instance]: { order: numbers } }).notes, [])
+})
+
+test('inductor current follows RL response, preserves storage and decays without audio', () => {
+  const board = circuit([['L1', '100mH', ['V', 'M']], ['R1', '100', ['M', 'G']]])
+  const s = new Engine(board, dc)
+  s.ramp = dc.volts
+  s.run(1)
+  const i = s.coils[0].i
+  near(i, 5 / 100.6 * (1 - Math.exp(-1.006)), 0.00005)
+  assert.equal(s.buzz.length, 0)
+  const changed = new Engine(board, dc, [{ op: 'value', a: 'L1', value: 0.2 }], s)
+  assert.equal(changed.coils[0].i, i)
+  changed.run(1, [], false)
+  near(changed.coils[0].i, i * Math.exp(-0.5505), 0.00005)
+})
+
+test('potentiometer live adjustment, load and saved instance position', () => {
+  const rows = [['RV1', '3296W', ['G', 'M', 'V'], '10k']]
+  const s = simulate(rows)
+  near(s.read('M'), 2.5)
+  for (const pct of [0, 25, 75, 100]) {
+    s.setWiper('RV1', pct)
+    near(s.run(0.01).read('M'), pct / 20)
+  }
+  const lib = { [s.b.parts[0].instance]: { wiper: 25 } }
+  near(simulate(rows, [], lib).read('M'), 1.25)
+  near(simulate([...rows, ['R1', '5k', ['M', 'G']]]).read('M'), 5 / 3)
+})
+
+test('Schottky forward drop, Zener reverse knee, flipping and value faults', () => {
+  const r = ['R1', '1k', ['V', 'M']]
+  const schottky = [r, ['D1', 'SS14', ['M', 'G']]]
+  const flip = [{ op: 'flip', a: 'D1' }]
+  near(simulate(schottky).read('M'), 0.268)
+  near(simulate(schottky, flip).read('M'), 5)
+  const zener = [r, ['D1', 'BZT52C3V3', ['M', 'G']]]
+  near(simulate(zener).read('M'), 3.308)
+  near(simulate(zener, flip).read('M'), 0.644)
+  near(simulate(zener, [{ op: 'value', a: 'D1', value: quantity('2V7', 'ZENER') }]).read('M'), 2.711)
+})
+
+test('high-side and low-side switches, including intrinsic MOS diodes', () => {
+  for (const [name, high, mos] of [
+    ['2N3904', false, false], ['2N3906', true, false], ['2N7002', false, true], ['AO3401A', true, true],
+  ]) {
+    const source = high ? 'V' : 'G', load = high ? 'G' : 'V'
+    for (const on of [false, true]) {
+      const s = simulate([
+        ['R1', '1k', [load, 'OUT']], ['R2', '10k', [on ? load : source, 'IN']],
+        ['Q1', name, mos ? ['IN', source, 'OUT'] : [source, 'IN', 'OUT']],
+      ])
+      near(s.read('OUT'), high === on ? 5 : 0, 0.2)
+    }
+    if (mos) {
+      const s = simulate([['R1', '1k', [source, 'D']], ['Q1', name, [load, load, 'D']]])
+      near(Math.abs(s.read('D') - s.read(load)), 0.63)
+    }
+  }
+})
+
+test('74HC binary gates use all four physical channels and correct truth tables', () => {
+  for (const [code, expected] of [
+    ['00', '1110'], ['02', '1000'], ['08', '0001'], ['32', '0111'], ['86', '0110'],
+  ]) {
+    const nets = code === '02'
+      ? 'Y0 G G Y1 G V G V G Y2 V V Y3 V'
+      : 'G G Y0 G V Y1 G Y2 V G Y3 V V V'
+    const s = simulate([['U1', 'SN74HC' + code + 'DR', nets.split(' ')]])
+    for (let j = 0; j < 4; j++) near(s.read('Y' + j), Number(expected[j]) * 5)
+  }
+})
+
+test('74HC04 cascades, 74HC14 retains Schmitt state inside hysteresis band', () => {
+  const pins = 'M A A B B C G D C E D F E V'.split(' ')
+  for (const type of ['74HC04', '74HC14']) {
+    const s = simulate([['U1', type, pins], ['RV1', '10k', ['G', 'M', 'V']]])
+    for (const pct of [20, 55, 80, 45]) {
+      s.setWiper('RV1', pct)
+      s.run(0.04)
+      const high = type === '74HC14' ? pct === 20 || pct === 55 : pct < 50
+      for (const [j, key] of [...'ABCDEF'].entries()) near(s.read(key), high === (j % 2 === 0) ? 5 : 0)
+      const rebuilt = new Engine(s.b, dc, [{ op: 'value', a: 'RV1', value: 20000 }], s)
+      rebuilt.run(0.04)
+      near(rebuilt.read('M'), pct / 20)
+      near(rebuilt.read('A'), high ? 5 : 0)
+    }
+  }
+})
+
+test('74HC125 disabled and unpowered channels release the bus', () => {
+  const rows = [
+    ['U1', '74HC125', 'G V A G G B G C V V D G V V'.split(' ')],
+    ['R1', '10k', ['A', 'G']], ['R2', '10k', ['B', 'V']],
+    ['R3', '10k', ['C', 'G']], ['R4', '10k', ['D', 'V']],
+  ]
+  const s = simulate(rows)
+  near(s.read('A'), 5, 0.02)
+  near(s.read('B'), 0, 0.02)
+  near(s.read('C'), 0)
+  near(s.read('D'), 5)
+  for (const a of ['U1.14', 'U1.7']) {
+    const unpowered = simulate(rows, [{ op: 'open', a }])
+    near(unpowered.read('A'), 0)
+    near(unpowered.read('B'), 5)
+  }
+})
+
+test('74HC138 decodes all addresses and observes all three enable pins', () => {
+  for (let code = 0; code < 8; code++)
+    for (const enable of ['GGV', 'VGV', 'GVV', 'GGG']) {
+      const abc = [1, 2, 4].map((bit) => code & bit ? 'V' : 'G')
+      const nets = [...abc, ...enable, ...'Y7 G Y6 Y5 Y4 Y3 Y2 Y1 Y0 V'.split(' ')]
+      const s = simulate([['U1', '74HC138', nets]])
+      for (let j = 0; j < 8; j++)
+        near(s.read('Y' + j), enable === 'GGV' && j === code ? 0 : 5)
+    }
+})
+
 test('Gerber preview has no components', () => {
   const [b] = boards(
     Buffer.from(zipSync({ 'top.gtl': strToU8('%FSLAX25Y25*%MOMM*X100Y200D03*X500Y600D03*') })),
@@ -108,6 +296,136 @@ test('ARM flash address validation', () => {
   data.writeUInt16LE(0xe7fe, 8)
   assert.deepEqual(decodeArm(data, 'bin', 0x8000000), data)
   assert.throws(() => decodeArm(data, 'bin', 0))
+  const extended = Buffer.concat([data, Buffer.alloc(65536)])
+  assert.throws(() => decodeArm(extended, 'bin', 0x8000000, 'STM32F103R8'))
+  assert.deepEqual(decodeArm(extended, 'bin', 0x8000000, 'STM32F103RB'), extended)
+  assert.throws(() => decodeArm(data, 'bin', 0x8000000, 'STM32F407VG'))
+})
+test('direct F103 packages observe all supply pins, reset, boot mode and GPIO', () => {
+  for (const code of ['C8','CB','R8','RB','V8','VB']) {
+    const roles = f103Pins[code[0]], model = 'STM32F103' + code
+    const nets = roles.map((r) => /^VDD/.test(r) ? 'V' : /^VSS/.test(r) ? 'G' : r)
+    const board = circuit([['U1', model + 'T6', nets]])
+    const binding = modules(board)
+    assert.equal(binding.target, model)
+    assert.ok(binding.direct && !binding.issues.length)
+    const status = { outA: 1, pa: 1, outB: 2, pb: 2, outC: 8192, pcOut: 8192, outE: 4, pe: 4 }
+    const connect = (s) => wiring(s, binding, new Set(), true, true, true, status)
+    const supply = { ...dc, volts: 3.3 }
+    const sim = new Engine(board, supply)
+    assert.equal(connect(sim).run, true)
+    sim.run(0.3)
+    for (const role of ['PA0', 'PB1', 'PC13', ...(code[0] === 'V' ? ['PE2'] : [])])
+      near(sim.read('U1.' + (roles.indexOf(role) + 1)), 3.3)
+    const pad = (name) => 'U1.' + (roles.indexOf(name) + 1)
+    for (const fault of [
+      { op: 'open', a: pad('VDDA') }, { op: 'open', a: pad('VSS') },
+      { op: 'short', a: pad('NRST'), b: pad('VSS') },
+      { op: 'short', a: pad('BOOT0'), b: pad('VDD') },
+    ]) assert.equal(connect(new Engine(board, supply, [fault])).run, false)
+  }
+  for (const model of ['STM32F407VGT6', 'STM32F103VET6', 'STM32F103CBU6', 'ESP32-C6'])
+    assert.equal(circuit([['U', model, Array(48).fill('')]]).parts[0].type, 'CATALOG')
+})
+test('catalog binding respects pad numbers, local coordinates and package orientation', () => {
+  const profile = { id: 'RF_Module:ESP32-WROOM-test', model: 'body', pins: { 1: 'EN', 2: 'RX', 3: 'GND' },
+    pads: { 1: [1, 2], 2: [5, 2] } }
+  const p = { profile, cad: 'body', x: 2, y: 4, pins: [{ num: '1', x: 2, y: 2 }, { num: '2', x: 2, y: 6 }] }
+  assert.ok(compatiblePins(p, profile))
+  assert.equal(compatiblePins(p, { ...profile, id: 'MCU_Module:ESP32-DevKitC-V4' }), false)
+  assert.equal(compatiblePins({ pins: [p.pins[0]] }, profile), false)
+  const fit = fitFootprint(p)
+  assert.equal(fit.angle, 90)
+  near(fit.x, 2)
+  near(fit.y, -3)
+  p.pins[0].y += 3
+  assert.equal(fitFootprint(p), undefined)
+  const raw = circuit([['U', 'generic', Array(48).fill('')]]).parts[0]
+  const pins = Object.fromEntries(raw.pins.map(({num}) => [num, 'pin' + num]))
+  const part = circuit([['U', 'generic', Array(48).fill('')]],
+    { [raw.instance]: { profile: { id: 'MCU_ST_STM32F1:STM32F103C8Tx', pins } } }).parts[0]
+  assert.equal(padRole(part, '2'), 'PC13')
+})
+test('AVR package, UNO and Nano map physical D13 and TWI pins', () => {
+  for (const [id, count, pb5, scl] of [['ATmega328P-A',32,17,28],['Arduino_UNO_R3',32,28,14],['Arduino_Nano_v3.x',30,16,24]]) {
+    const rows = [['U', 'unknown', Array(count).fill('')]]
+    const key = circuit(rows).parts[0].instance
+    const p = circuit(rows, { [key]: { profile: { id: 'MCU_Module:' + id, pins: {} } } }).parts[0]
+    assert.equal(p.type, 'AVR')
+    assert.equal(padRole(p, String(pb5)), 'PB5')
+    assert.equal(padRole(p, String(scl)), 'PC5')
+  }
+})
+test('AVR TWI selects powered LM75B, GY-30, 24LC02B and GY-521 and honors write protection', () => {
+  const chip = Array.from({length:28}, (_,i) => 'u'+i)
+  for (const n of [1,7,20]) chip[n-1] = 'V'
+  for (const n of [8,22]) chip[n-1] = 'G'
+  chip[26] = 'D'
+  chip[27] = 'C'
+  const b = circuit([
+    ['U', 'ATmega328P', chip], ['R1','4k7',['V','C']], ['R2','4k7',['V','D']],
+    ['U1','LM75B',['D','C','','G','G','G','G','V']],
+    ['U2','GY-30',['V','C','D','G','G']],
+    ['U3','24LC02B',['G','G','G','G','D','C','V','V']],
+    ['U4','GY-521',['V','G','C','D','','','','']],
+  ])
+  assert.deepEqual(b.notes, [])
+  const sim = new Engine(b, { ...dc, volts:3.3 })
+  const runtime = new Runtime(b.parts[0])
+  runtime.attach(sim)
+  runtime.motion = { temperature: -10.125, lux: 500 }
+  sim.run(0.3)
+  const start = (addr, write) => {
+    assert.ok(runtime.connect(addr, write), String(addr))
+    return runtime.selected.model
+  }
+  const value = (d) => d.read() * 256 + d.read()
+  assert.equal(value(start(0x48, false)), 0xf5e0)
+  start(0x23, true).write(16)
+  assert.equal(value(start(0x23, false)), 600)
+  start(0x68, true).write(117)
+  assert.equal(start(0x68, false).read(), 104)
+  let mem = start(0x50, true)
+  mem.write(7)
+  mem.write(42)
+  assert.equal(mem.bytes[7], 255)
+  assert.equal(runtime.connect(0x51, false), false)
+  mem = device('EEPROM02')
+  mem.begin(true)
+  for (const v of [7, 42, 43]) mem.write(v)
+  assert.equal(mem.bytes[0], 43)
+  mem.begin(true)
+  mem.write(7)
+  mem.begin(false)
+  assert.equal(mem.read(), 42)
+  assert.equal(mem.read(), 255)
+})
+test('ESP flash sizes, boot offsets and chip IDs must agree', () => {
+  const bin = Buffer.alloc(2 * 1024 * 1024, 255)
+  bin[0] = 233
+  bin.writeUInt16LE(5, 12)
+  assert.equal(espTarget({model:'ESP32-S3-WROOM-1'}), 'esp32s3')
+  assert.equal(espTarget({model:'ESP32-C6'}), '')
+  validateFlash('esp32c3', bin)
+  assert.throws(() => validateFlash('esp32s3', bin))
+  assert.throws(() => validateFlash('esp32', bin))
+  assert.throws(() => validateFlash('esp32c3', bin.subarray(0, 1024)))
+  assert.throws(() => validateFlash('esp32c6', bin))
+  bin[4096] = 233
+  bin.writeUInt16LE(0, 4108)
+  validateFlash('esp32', bin)
+})
+test('DevKit connector labels require explicit mapping on sequentially numbered boards', () => {
+  const c = new Catalog()
+  const profile = c.profile('MCU_Module:ESP32-S3-DevKitC-1')
+  const rows = [['U1','ESP32-S3-DevKitC-1', Array(44).fill('')]]
+  const p = circuit(rows).parts[0]
+  assert.ok(circuit(rows, { [p.instance]: { profile } }).parts[0].problem)
+  const order = [...p.order.slice(0,22), ...p.order.slice(22).reverse()]
+  const mapped = circuit(rows, { [p.instance]: { profile, order } }).parts[0]
+  assert.equal(mapped.problem, undefined)
+  assert.equal(padRole(mapped, '43'), 'IO43/TX')
+  assert.equal(padRole(mapped, '42'), 'IO44/RX')
 })
 test('TFT control roles follow connectivity, not a fixed header layout', () => {
   const keys = [20, 20, 8].map((n, j) => Array.from({ length: n }, (_, i) => j + '.' + i))

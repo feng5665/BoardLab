@@ -8,7 +8,7 @@ import {
 } from '../ui/layout.mjs'
 import { zipSync, strToU8, unzipSync } from '../zip.mjs'
 import { Engine } from '../ui/engine.mjs'
-import { bind, quantity, espTarget, fitFootprint, padRole, compatiblePins } from '../ui/library.mjs'
+import { bind, suggestSupply, quantity, espTarget, fitFootprint, padRole, compatiblePins } from '../ui/library.mjs'
 import { Trace, frequency } from '../ui/instruments.mjs'
 import { decode } from '../images.mjs'
 import { decodeArm } from '../arm.mjs'
@@ -19,6 +19,33 @@ import { wiring, modules, f103Pins } from '../ui/links.mjs'
 import { validateFlash } from '../esp.mjs'
 import { Catalog } from '../catalog.mjs'
 import { randomUUID } from 'node:crypto'
+
+function supplyPart(ref, ...nets) {
+  return { ref, pins: nets.map((net, i) => ({ key: ref + '.' + (i + 1), net, x: 5 * i, y: 0 })) }
+}
+test('supply prefers the connector over other pads on the same nets and reads the DC range', () => {
+  const parts = [supplyPart('S1', 'VCC', 'K1'), supplyPart('SP', 'BZ', 'GND'), supplyPart('P1', 'VCC', 'GND')]
+  const silk = [{ text: 'DC 7.5-9V', x: 12, y: 5 }, { text: 'DC 12V', x: 100, y: 25 }]
+  assert.deepEqual(suggestSupply({ parts, silk }), {
+    pos: 'P1.1', neg: 'P1.2', volts: 9, source: '板上丝印 DC 7.5-9V',
+  })
+  assert.equal(suggestSupply({ parts, silk: [{ text: '16V', x: 2, y: 1 }] }).volts, undefined)
+  assert.equal(suggestSupply({ parts: parts.slice(0, 2), silk }).pos, 'S1.1')
+  assert.equal(suggestSupply({ parts: parts.slice(0, 2), silk }).volts, undefined)
+})
+test('supply uses net polarity, handles 3V3 and does not guess ambiguous rails or voltages', () => {
+  const parts = [supplyPart('J1', '0V', '3V3')]
+  assert.deepEqual(suggestSupply({ parts }), { pos: 'J1.2', neg: 'J1.1', volts: 3.3, source: '网络 3V3' })
+  const silk = [{ text: 'DC 12V', x: 5, y: 6 }]
+  assert.equal(suggestSupply({ parts, silk }).volts, undefined)
+  const other = supplyPart('CN2', '+5V', '0V')
+  assert.equal(suggestSupply({ parts: [other] }).volts, 5)
+  const ambiguous = suggestSupply({ parts: [...parts, other], silk })
+  assert.equal(ambiguous.pos, undefined)
+  assert.equal(ambiguous.volts, undefined)
+  assert.equal(suggestSupply({ parts: [supplyPart('P1', 'GND', 'SIG')] }).pos, undefined)
+  assert.equal(suggestSupply({ parts: [supplyPart('P1', 'GND', '48V')] }).volts, undefined)
+})
 
 function blankBoard(segments = false) {
   const rows = []

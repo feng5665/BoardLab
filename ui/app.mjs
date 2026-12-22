@@ -11,7 +11,7 @@ import { catalogUI, espUI } from './catalog.mjs'
 import { layoutEditor } from './editor.mjs'
 import { placedBoard } from './layout.mjs'
 import {
-  bind, roles, quantity, modelNames, padRole, capability, espTarget, mappingIssue, validAmount, diodeTypes, valuedTypes,
+  bind, suggestSupply, roles, quantity, modelNames, padRole, capability, espTarget, mappingIssue, validAmount, diodeTypes, valuedTypes,
 } from './library.mjs'
 import { Trace, coilSignal } from './instruments.mjs'
 const $ = (id) => document.getElementById(id),
@@ -81,6 +81,7 @@ let arm,
   keys = new Set(),
   lib = savedModels(),
   conf = {},
+  supplyHint = {},
   sound = new Sound(),
   signal = null,
   buttons = [],
@@ -250,15 +251,35 @@ function rebuild(keep = false) {
 }
 function powerSettings() {
   if (!b?.parts.length) return say('几何预览不能接电')
-  let el = dialog('电源与求解网络')
-  el.innerHTML =
-    '<label>正端<select id="pos"></select></label><label>负端<select id="neg"></select></label><label>电压 V<input id="svolt" type="number" min="0.1" max="30" step=".1"></label><label>电路连接<select id="topology"><option>PCB 设计网络</option><option>按铜线、热焊盘及铺铜连接</option></select></label><small>几何模式支持双面直线、通孔和已填充的普通铺铜。内层、异形焊盘和圆弧走线未完整支持。应用设置将断电并清空储能。</small>'
+  const el = dialog('电源接线')
+  el.innerHTML = [
+    '<small id="supplyHint" role="status"></small>',
+    '<label>正端<select id="pos"></select></label>',
+    '<label>负端<select id="neg"></select></label>',
+    '<label>电压 V<input id="svolt" type="number" min="0.1" max="30" step=".1" placeholder="请填写供电电压"></label>',
+    '<label>电路连接<select id="topology"><option>PCB 设计网络</option><option>按铜线、热焊盘及铺铜连接</option></select></label>',
+    '<small id="copperHint" hidden>几何模式支持双面直线、通孔和已填充的普通铺铜。内层、异形焊盘和圆弧走线未完整支持。</small>',
+    '<small>应用接线会断电并清空储能。确认后请点击「上电」。</small>',
+  ].join('')
+  const pins = pinOptions()
+  const ports = new Set(b.parts.filter(p => p.type === 'PORT').flatMap(p => p.pins.map(q => q.key)))
   for (let k of ['pos', 'neg']) {
-    options($(k), [['', '请选择'], ...pinOptions()])
-    $(k).value = conf[k] || ''
+    const rank = ([key]) => key === supplyHint[k] ? 0 : ports.has(key) ? 1 : 2
+    options($(k), [['', '请选择'], ...pins.sort((a, z) => rank(a) - rank(z))])
+    $(k).value = conf[k] || supplyHint[k] || ''
   }
-  $('svolt').value = conf.volts || ''
+  $('svolt').value = conf.volts || supplyHint.volts || ''
   $('topology').selectedIndex = +!!conf.physical
+  function explain() {
+    $('copperHint').hidden = !$('topology').selectedIndex
+    const { pos, neg, volts, source } = supplyHint
+    const matched = pos && neg && $('pos').value === pos && $('neg').value === neg
+    txt('supplyHint', matched
+      ? '已自动识别正负端' + (volts ? ' · ' + source + '，建议 ' + volts + ' V' : ' · 电压需手动确认')
+      : pos && neg ? '当前为手动接线，可点击「自动识别」恢复建议。' : '无法唯一确定电源，请核对正负端和电压。')
+  }
+  for (const id of ['pos', 'neg', 'topology']) $(id).onchange = explain
+  explain()
   button(el, '应用接线', () => {
     let a = $('pos').value,
       z = $('neg').value,
@@ -268,7 +289,7 @@ function powerSettings() {
       !a ||
       !z ||
       a === z ||
-      v <= 0 ||
+      v < 0.1 ||
       v > 30 ||
       (!physical && qBy(a).net && qBy(a).net === qBy(z).net) ||
       (physical && (qBy(a).island === qBy(z).island || qBy(a).island == null))
@@ -284,6 +305,12 @@ function powerSettings() {
     rebuild()
     $('modal').close()
   }).className = 'primary'
+  if (supplyHint.pos && supplyHint.neg) button(el, '自动识别', () => {
+    $('pos').value = supplyHint.pos
+    $('neg').value = supplyHint.neg
+    if (supplyHint.volts) $('svolt').value = supplyHint.volts
+    explain()
+  })
 }
 click('supply', powerSettings)
 click('power', () => {
@@ -314,7 +341,7 @@ click('step', () => {
 })
 $('volts').onchange = () => {
   let v = +$('volts').value
-  if (v <= 0 || v > 30) {
+  if (v < 0.1 || v > 30) {
     $('volts').value = conf.volts || ''
     return say('仿真电源范围 0.1 至 30 V')
   }
@@ -720,6 +747,7 @@ function loadBoard(data, quiet = false) {
   $('speed').value = b.armMode ? '1' : '.05'
   txt('accuracy', b.armMode ? 'Thumb · HSI 8 MHz / SPI1' : '混合瞬态 · 2 µs / 步')
   conf = {}
+  supplyHint = b.preview ? {} : suggestSupply(b)
   $('volts').value = conf.volts || ''
   $('find').value = ''
   txt('nettag', '')
@@ -767,6 +795,10 @@ function loadBoard(data, quiet = false) {
   let first = pinOptions()[0]?.[0],
     last = pinOptions().at(-1)?.[0]
   probes = [last, first, last, first]
+  if (supplyHint.pos && supplyHint.neg) {
+    probes[0] = supplyHint.pos
+    probes[1] = supplyHint.neg
+  }
   if (arm && binding.keys[2].length >= 8)
     probes = [binding.keys[2][0], binding.keys[2][1], binding.keys[2][3], binding.keys[2][2]]
   $('span').value = avr ? '5000' : '500'

@@ -29,7 +29,7 @@ Use **组件管理** for optional firmware execution, compilers or the full STEP
 
 1. Extract the entire Windows archive. Use Windows 10/11 x64 with .NET Framework 4.x and a modern browser. WebGL 2 enables 3D. If unavailable, the app falls back to a 2D top view. Run **BoardLab.exe** or **start.cmd**. The portable core works offline.
 2. Choose **打开工程** for a Pro project or ZIP, **打开文件夹** for a complete directory, or **导入 PCB** for board geometry. The workspace opens empty. Use a dedicated folder with only the intended files.
-3. Read the import report. In **器件与模型**, check type, footprint, value and actual pad numbers. In **设置接线**, select different positive and negative pads, voltage and topology. Confirm before **上电**.
+3. Read the import report. In **器件与模型**, check type, footprint, value and actual pad numbers. **设置接线** suggests supply pads and a simulation voltage from rail names or nearby DC input labels. A range defaults to its upper limit. Review the suggestions, fill any blanks and check the topology. Click **应用接线**, then **上电**.
 4. In **测量**, select a probe, then click a pad. Disconnect power before continuity checks or removing modules. **故障实验** changes the simulation copy. Number keys 1–9 operate switches sorted by designator.
 5. For a mapped MCU, open **固件与调试**, import ELF, Intel HEX or BIN, choose **虚拟烧录** and run. Use the correct BIN base address. Installing optional components is described below.
 

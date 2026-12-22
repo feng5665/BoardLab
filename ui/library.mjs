@@ -261,6 +261,43 @@ function detectType(p, text) {
   if (p.pins.length === 2 && /^[RCL]\d+$/i.test(p.ref)) return p.ref[0].toUpperCase()
   return 'UNKNOWN'
 }
+// A recommendation for the wiring dialog only. Pin order is never a polarity hint.
+export function suggestSupply(board) {
+  const numeric = /^\+?(?:\d+(?:\.\d+)?V|\d+V\d+)$/i
+  const ground = q => /^(?:GND|VSS|0V|DC-|BAT-)$/i.test(q.net)
+  const positive = q => /^(?:VCC|VDD|VIN|VBAT|VBUS|DC\+|BAT\+|V\+)$/i.test(q.net) ||
+    (numeric.test(q.net) && !ground(q))
+  const ports = board.parts.filter(p => p.type === 'PORT' || /^(?:P|J|CN|DC|BAT|POWER)\d+$/i.test(p.ref))
+  const inputs = ports.filter(p => p.pins.some(positive) && p.pins.some(ground))
+  const candidates = (inputs.length ? inputs : board.parts).flatMap(p => p.pins)
+  function uniqueNet(predicate) {
+    const matches = candidates.filter(predicate)
+    return new Set(matches.map(q => q.net)).size === 1 ? matches[0] : null
+  }
+  const pos = uniqueNet(positive), neg = uniqueNet(ground)
+  const result = { pos: pos?.key, neg: neg?.key }
+  if (!pos || !neg) return result
+
+  // Only accept explicit supply labels near a connector, never capacitor ratings.
+  const rated = numeric.test(pos.net) ? Number(pos.net.replace(/V$/i, '').replace(/V/i, '.')) : null
+  const labels = []
+  if (inputs.length === 1) {
+    for (const mark of board.silk || []) {
+      if (typeof mark.text !== 'string' || !inputs[0].pins.some(q => Math.hypot(mark.x - q.x, mark.y - q.y) <= 20)) continue
+      const match = /^(?:DC|VIN|INPUT)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:V?\s*[-–—~至]\s*(\d+(?:\.\d+)?)\s*)?V$/i.exec(mark.text.trim())
+      if (match) labels.push({ text: mark.text.trim(), min: +match[1], max: +(match[2] || match[1]) })
+    }
+  }
+  if (labels.length > 1) return result
+  const label = labels[0]
+  const volts = rated ?? label?.max
+  if (volts >= 0.1 && volts <= 30 && (!label || (label.min > 0 && label.min <= volts && volts <= label.max))) {
+    result.volts = volts
+    result.source = rated ? '网络 ' + pos.net : '板上丝印 ' + label.text
+  }
+  return result
+}
+
 export function bind(board, lib = {}) {
   let result = structuredClone(board)
   for (let p of result.parts) {

@@ -10,13 +10,11 @@ import { promisify } from 'node:util'
 import { boards } from './board.mjs'
 import { Catalog, meshData } from './catalog.mjs'
 import { startEsp, espSession } from './esp.mjs'
-const catalog = new Catalog()
+let catalog = new Catalog()
 process.chdir(path.dirname(fileURLToPath(import.meta.url)))
-const headless = process.argv.includes('--serve'),
-  port = Number(process.env.BOARDLAB_PORT) || 17831,
-  host = '127.0.0.1',
-  url = 'http://' + host + ':' + port
-const identity = 'BoardLab Desktop'
+const headless = process.argv.includes('--serve'), host = '127.0.0.1'
+let port = Number(process.env.BOARDLAB_PORT) || 17831, url = 'http://' + host + ':' + port
+const identity = 'BoardLab Desktop 3.2.0'
 const paths = new Map()
 function redact(text) {
   for (const dir of [os.tmpdir(), process.cwd(), os.homedir()]) {
@@ -24,14 +22,46 @@ function redact(text) {
   }
   return text
 }
-let busy = 0,
+let picking = false,
+  busy = 0,
   seen = Date.now()
+const extras = {
+  arm: ['native/BoardCPU.exe','native/unicorn.dll'],
+  toolchains: [path.join(process.env.BOARDLAB_ARM_BIN || 'tools/arm/bin','arm-none-eabi-gcc.exe'),
+    path.join(process.env.BOARDLAB_AVR_BIN || 'tools/avr/bin','avr-gcc.exe')],
+  esp: ['xtensa','riscv32'].map(a => 'tools/esp/'+a+'/qemu/bin/qemu-system-'+a+'.exe'),
+  catalog: ['tools/catalog/models.pack','tools/catalog/models.json','tools/catalog/occt-import-js.wasm',
+    'tools/catalog/occt-import-js.js','tools/catalog/lands.pack','tools/catalog/symbols.pack'],
+}
+let setup = {running:'',message:''}
+function components() {
+  const ready = Object.fromEntries(Object.entries(extras).map(([id,files]) => [id,files.every(f => fs.existsSync(f))]))
+  return {...setup,ready,stats:catalog.stats}
+}
+function install(id) {
+  if (!Object.hasOwn(extras,id) || setup.running) throw Error('请检查组件名称或等待当前安装结束')
+  if (components().ready[id]) return
+  setup = {running:id,message:'正在下载并校验组件，请保持联网…'}
+  busy++
+  execFile(process.execPath,['scripts/setup.mjs',id],{windowsHide:true, maxBuffer:16*1024*1024},(err) => {
+    busy--
+    let ok = !err && components().ready[id]
+    if (ok && id==='catalog') {
+      try { catalog=new Catalog() } catch { ok=false }
+    }
+    setup = {running:'',message:ok ? '已安装，可以使用该组件了。' :
+      '安装未完成。请检查网络、磁盘空间和目录写入权限，重试或双击安装脚本查看详细原因。'}
+  })
+}
 function browser() {
-  let bin = [
-    process.env['ProgramFiles(x86)'] + '/Microsoft/Edge/Application/msedge.exe',
-    process.env.ProgramFiles + '/Google/Chrome/Application/chrome.exe',
-  ].find((p) => fs.existsSync(p))
-  if (!bin) throw Error('请安装 Edge 或 Chrome 并重试')
+  const dirs = [process.env['ProgramFiles(x86)'],process.env.ProgramFiles,process.env.LOCALAPPDATA].filter(Boolean)
+  const bin = dirs.flatMap((base) => ['Microsoft/Edge/Application/msedge.exe',
+    'Google/Chrome/Application/chrome.exe'].map((p) => path.join(base,p))).find((p) => fs.existsSync(p))
+  if (!bin) {
+    // A managed PC may only have a system default browser.
+    spawn(path.join(process.env.SystemRoot,'explorer.exe'),[url],{detached:true,stdio:'ignore'}).unref()
+    return
+  }
   spawn(
     bin,
     [
@@ -72,6 +102,13 @@ const server = http.createServer(async (req, res) => {
       seen = Date.now()
       return res.end(identity)
     }
+    if (p === '/components') {
+      if (req.headers['x-boardlab'] !== '1' || req.method !== 'POST' || req.headers.origin !== url)
+        throw Error('仅限本机应用')
+      if (u.searchParams.get('op') === 'install') install(u.searchParams.get('id'))
+      res.setHeader('Content-Type','application/json;charset=utf-8')
+      return res.end(JSON.stringify(components()))
+    }
     if (p === '/catalog' || p === '/esp') {
       if (req.headers['x-boardlab'] !== '1' || req.method !== 'POST') throw Error('仅限本机应用')
       const op = u.searchParams.get('op'), id = u.searchParams.get('id') || ''
@@ -82,6 +119,7 @@ const server = http.createServer(async (req, res) => {
           res.setHeader('Content-Encoding', 'gzip')
           return res.end(data)
         }
+        if (op === 'pattern') return res.end(JSON.stringify(catalog.pattern(id)))
         const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0)
         return res.end(JSON.stringify(op === 'profile' ? catalog.profile(id) :
           catalog.search(id, u.searchParams.get('kind'), offset)))
@@ -130,9 +168,14 @@ const server = http.createServer(async (req, res) => {
         paths.set(key, Buffer.concat(chunks))
       }
       if (['file', 'folder', 'pcb'].includes(key)) {
+        if (picking) return res.end('null')
+        picking = true
         busy++
         try {
-          let { stdout } = await promisify(execFile)(
+          const picker = path.resolve('BoardLab.exe')
+          let { stdout } = fs.existsSync(picker)
+            ? await promisify(execFile)(picker, ['--pick', key])
+            : await promisify(execFile)(
             'powershell.exe',
             [
               '-NoProfile',
@@ -150,6 +193,7 @@ const server = http.createServer(async (req, res) => {
           key = crypto.randomUUID()
           paths.set(key, f)
         } finally {
+          picking = false
           busy--
         }
       }
@@ -179,13 +223,16 @@ const server = http.createServer(async (req, res) => {
   }
 })
 server.on('error', async (e) => {
-  if (
-    e.code === 'EADDRINUSE' &&
-    !headless &&
-    (await (await fetch(url + '/ping', { redirect: 'error' })).text()) === identity
-  ) {
-    browser()
-    return
+  if (e.code === 'EADDRINUSE' && !headless) {
+    try {
+      const res = await fetch(url + '/ping', { redirect:'error', signal:AbortSignal.timeout(600) })
+      if (await res.text() === identity) return browser()
+    } catch {}
+    if (!process.env.BOARDLAB_PORT && port < 17840) {
+      url = 'http://' + host + ':' + (++port)
+      server.listen(port,host)
+      return
+    }
   }
   throw e
 })

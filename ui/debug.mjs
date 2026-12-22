@@ -276,7 +276,8 @@ export class Workbench {
     this.m = null
     this.invalidate()
     this.key = 'boardlab.public.twi:' + b.uuid
-    this.settings = JSON.parse(localStorage.getItem(this.key) || '{}')
+    try { this.settings = JSON.parse(localStorage.getItem(this.key) || '{}') || {} }
+    catch { this.settings = {} }
     let chips = b.parts.filter((p) => p.type === 'AVR' && !p.problem)
     this.target = chips[0]
     opts(

@@ -1,20 +1,26 @@
-![BoardLab 3.1.1](assets/boardlab.svg)
+![BoardLab 3.2.0](assets/boardlab.svg)
 
 **简体中文** · [English](README.en.md)　 [![Windows CI](https://github.com/feng5665/BoardLab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/feng5665/BoardLab/actions/workflows/ci.yml)
 
 **BoardLab** 是面向电子工程师、嵌入式开发者与电子爱好者的开源三维 PCB 可视化与交互式电路仿真平台。导入嘉立创 EDA 专业版工程后，可以直接在板上选取焊盘、测量电压、排查断路，并观察固件怎样驱动外设。
 
-**[下载 Windows x64 便携包](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/BoardLab-3.1.1-Windows-x64.zip)**　·　[源码](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/BoardLab-3.1.1-Source.zip)　·　[SHA256](https://github.com/feng5665/BoardLab/releases/download/v3.1.1/SHA256SUMS.txt)　·　[发布说明](https://github.com/feng5665/BoardLab/releases/tag/v3.1.1)　·　[反馈](https://github.com/feng5665/BoardLab/issues)
+**[下载 BoardLab 3.2.0 Windows x64 便携包](https://github.com/feng5665/BoardLab/releases/download/v3.2.0/BoardLab-3.2.0-Windows-x64.zip)**　·　[源码](https://github.com/feng5665/BoardLab/releases/download/v3.2.0/BoardLab-3.2.0-Source.zip)　·　[SHA256](https://github.com/feng5665/BoardLab/releases/download/v3.2.0/SHA256SUMS.txt)　·　[发布说明](https://github.com/feng5665/BoardLab/releases/tag/v3.2.0)　·　[反馈](https://github.com/feng5665/BoardLab/issues)
 
 ![三维板视图、万用表和示波器](assets/meter.png)
 
 两个 1 kΩ 电阻串联接入 5 V，万用表读到中点电压 **2.499 V**。右侧示波器同时显示地和电源电位。截图使用临时生成的测试板，首次启动时工作区为空。
 
-**3.1.1 音频修复**　设备列表短暂刷新失败时会自动重试，保留当前播放连接。打开工程后点「试音」即可检查输出，无需给电路上电。若设备断开或跟随的系统输出改变，请重新选择设备并试音。
+**3.2.0 新增功能**　导入空板后可以直接摆放元件、编辑引脚网络。文件和文件夹选择窗口会显示在 BoardLab 前面，连续点击只打开一个窗口。
+
+## 3.2.0 便携版快速开始
+
+把 **BoardLab-3.2.0-Windows-x64.zip** 完整解压到可写目录，双击 **BoardLab.exe**。保留同目录的 node.exe、ui 和 tools。升级时请先退出旧版，再从新目录启动。
+
+可离线导入工程、放置元件、编辑引脚网络、保存布局并运行基础仿真。随包提供 22,848 条 KiCad 器件资料、15,038 种封装、755 个预转换三维模型及参数化外形。无需先安装 Python、Node.js、KiCad 或 Proteus。封装和外形不代表对应芯片具备固件执行能力。
 
 ## 从空白工作区开始
 
-1. Windows x64 需要 .NET Framework 4.x、Windows PowerShell，以及支持 WebGL 2 的 Edge 或 Chrome。完整解压 Windows 包，双击 **BoardLab.exe** 或 **start.cmd**。基础功能可离线运行。
+1. 使用 Windows 10/11 x64、.NET Framework 4.x 和现代浏览器。优先使用 Edge 或 Chrome，未找到时尝试系统默认浏览器。三维视图需要 WebGL 2，无法初始化时会自动切换二维俯视。
 2. 用「打开工程」选择嘉立创 EDA 专业版 .eprj3 或 ZIP，用「打开文件夹」读取完整工程，或用「导入 PCB」选择单板。每个工程请放入单独目录。只提供 .epcb2 时可能缺少封装和原理图。
 3. 查看导入报告。在「器件与模型」核对参数、脚序和外形。可以保存映射、导入导出映射库，或导入不超过 1 MB 的自包含静态 GLB。
 4. 在「设置接线」指定正负端和电压，选择设计网络或按铜层连接，再点「上电」。数字键 1–9 按位号顺序操作开关。需要声音时手动启用，蜂鸣器按线圈电流生成波形。
@@ -22,6 +28,16 @@
 6. 在「固件与调试」中导入 ELF、Intel HEX 或 BIN，明确点击「虚拟烧录」后运行。可查看寄存器、逻辑分析、串口与总线记录。更换工程后重新载入镜像。
 
 ![首次启动的空白工作区](assets/workspace.png)
+
+## 在嘉立创空板上摆放元件（3.2.0）
+
+1. 导入有闭合板框的嘉立创 EDA 专业版 PCB。首次打开空板会自动进入布局编辑器。已有布局的板可在断电后点「编辑布局」。Gerber 和仅推算出外包框的板只供查看。
+2. 从「常用元件」或「本地库」拖入器件，也可以先选器件再点击板面。网格以板框外包框左下角为原点，向右、向上为正。右侧可输入元件中心的毫米坐标、位号和标称值。底层在顶视图中镜像显示，切换到对应面即可选取。
+3. 拖动或用方向键移动，R 旋转，Ctrl+D 复制，Delete 删除，Esc 取消。Ctrl+Z 和 Ctrl+Y 撤销、重做。复制的元件需重新接线。编辑器按外包框近似检查板边、孔位和重叠，未检查所有挖槽、天线净空或制造规则。
+4. 在「引脚网络」给需要连接的引脚填写相同名称。点击「应用到三维」会重置仿真，在「设置接线」中选设计网络进行仿真。同名网络不生成实际铜线。
+5. 应用后布局保存在当前浏览器本机存储中。用「导出布局」备份新增元件，之后打开同一原板并「载入布局」。使用本地库的布局需要相应封装索引。原板元件和布线锁定，编辑器不写回嘉立创工程。
+
+内置 29 种常用器件和规格。使用旧版器件库时，运行 **install-catalog.cmd --lands** 补装焊盘数据后重启。便携包可直接搜索 STM32F103C8T6、ESP32-WROOM-32 等器件。标记「仅封装」的条目提供焊盘几何，电气模型需另行核对。
 
 ## 视图、输入与器件
 
@@ -39,9 +55,9 @@
 
 STM32 模型使用 3.0–3.6 V。裸片按 [ST 的 LQFP 脚位表](https://www.st.com/resource/en/datasheet/stm32f103rb.pdf)核对 48、64 或 100 脚，接齐 VDD、VDDA、VSS、VSSA，检查 NRST、BOOT0。Blue Pill 需核对两排 20 针排母及列距。DIN 和 CLK 使用 SPI1 的 PA7、PA5，CS、DC、RST、BL 从实际连接的不同 GPIO A 引脚推导。STM32 BIN 基址为 0x08000000，AVR 通常为 0。一个工作区一次驱动一个 MCU，含 STM32 执行目标时优先使用 ARM 面板。
 
-### 器件与三维库（源码版）
+### 器件与三维库（3.2.0）
 
-1. 运行 **install-catalog.cmd** 后重启，首页可按型号、封装或模块检索。加 --lite 仅安装引脚资料和 STEP 转换器。完整安装从 KiCad 10.0.8 生成离线索引。搜索结果中的脚位、外形、仿真能力分别显示，其他 MCU 可以查看引脚和外形，不能自动执行固件。
+1. 首页可按型号、封装或模块检索。需要外部 STEP 转换或更多模型时，在「组件管理」安装完整 STEP 库并重启。加 --lite 安装引脚资料、焊盘几何和 STEP 转换器。完整安装从 KiCad 10.0.8 生成离线索引。搜索结果中的脚位、外形、仿真能力分别显示，其他 MCU 可以查看引脚和外形，不能自动执行固件。
 2. 「器件与模型 → 查找模型」可为当前位号绑定资料或单独替换静态外形。脚号不同但数量相同时，按资料页顺序输入实际脚号。以 [DevKitC V4](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html) 的 J2、J3 和 [S3 DevKitC-1](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp-dev-kits-en-master-esp32s3.pdf) 的 J1、J3 为例，先核对两排的起始脚和方向。绑定将重新载入电路，原始工程保持只读。
 3. BoardLab 尝试按同号焊盘对齐 KiCad 模型，无法可靠拟合时按包围盒居中。展开器件下的模型名可调整三轴角度和毫米偏移。动态显示、开关和指示灯保留内置外形。
 4. 本机 Proteus 的 DATA 目录可通过环境变量 BOARDLAB_PROTEUS_DATA 指定，也可在 tools/catalog/proteus.json 中设置 data 字段。程序扫描 MCAD 和 LIBRARY 下的 STEP、STP 与 3DS 几何，不读取专有 LIB、IDX 或 VSM 仿真内核。3DS 忽略贴图，需核对单位和朝向。自有模型可放入 tools/models，重启后从「三维外形」选择。
@@ -50,7 +66,7 @@ STM32 模型使用 3.0–3.6 V。裸片按 [ST 的 LQFP 脚位表](https://www.s
 
     {"MyBoard":{"pins":{"1":"3V3","2":"GND","3":"TX","4":"RX"},"model":"Local:MyBoard.step"}}
 
-### 新增器件的用法（源码版）
+### 新增器件的用法（3.2.0）
 
 在「器件与模型」核对每个焊盘旁的角色和网络。引脚顺序按模型角色填写实际脚号。例如 MMBT3906 的 1、2、3 脚若为 B、E、C，在 E、B、C 顺序下填 `2,1,3`。数字脚号的二极管请对照实物色环确认 K 端。手动映射优先于自动识别，特殊接线建议勾选「仅此板此位号」。
 
@@ -85,7 +101,7 @@ start.cmd
 
 ### 可选安装
 
-便携包和源码构建均可在程序目录执行以下脚本。两者都需要 Python 3.10+ 和 curl.exe，首次安装需要联网。安装完成后重新打开程序。
+使用便携包时，点击「组件管理」选择所需功能，确认后自动下载并校验。也可双击相应脚本。安装使用 Windows 自带 curl.exe 和临时专用 Python，不改系统环境变量，首次需要联网和程序目录写入权限。完整 STEP 库较大，请预留数 GB 空间。已安装组件可离线使用。
 
 - 执行 STM32 固件前运行 **install-arm.cmd**。它在本地缓存中解开 Unicorn 和 Zig 并编译原生后端，无需全局安装 Python 包。
 - 编译源代码前运行 **install-compilers.cmd**，或用 BOARDLAB_ARM_BIN、BOARDLAB_AVR_BIN 指向已有工具链的 bin 目录。AVR 支持平铺的 C/C++ 文件。ARM 支持单个无标准库 C 文件，可包含 boardlab.h，提供 main 和可选的 SysTick_Handler。
@@ -99,7 +115,7 @@ node.exe --test tests/toolchains.test.mjs
 python scripts/release.py --package
 ```
 
-第二组测试依赖可选后端和两个编译器。打包命令从源码生成 dist 下的源码 ZIP、Windows ZIP 和 SHA256SUMS.txt。系统编译器和 PE 时间戳可能导致重建哈希不同。
+第二组测试依赖可选后端和两个编译器。打包命令从源码生成 dist 下的源码 ZIP、Windows ZIP 和 SHA256SUMS.txt。打包会复用逐项校验的公开库文件，缺失时从固定上游包独立构建并转换模型，需联网及数 GB 临时空间。系统编译器和 PE 时间戳可能导致重建哈希不同。
 
 ## 架构与边界
 
@@ -109,7 +125,7 @@ Launcher.cs 启动本机 Node.js 服务。server.mjs 分派导入、固件和音
 
 ## 隐私与本地数据
 
-默认仅监听 127.0.0.1 的 17831 端口，可通过 BOARDLAB_PORT 调整。桌面窗口使用独立浏览器配置，不恢复历史板卡和固件。工程传给本机服务处理。模型映射、总线地址、音频偏好保存在浏览器中，启动页设置可清除。镜像与编译文件可能留在系统临时目录。导出文件可能包含设计数据。仅打开可信输入，详见[安全说明](SECURITY.md)。
+默认仅监听 127.0.0.1 的 17831 端口，可通过 BOARDLAB_PORT 调整。默认端口被占用时桌面版尝试后续端口。Edge / Chrome 桌面窗口使用独立浏览器配置，不恢复历史板卡和固件。工程传给本机服务处理。模型映射、总线地址、音频偏好保存在浏览器中，启动页设置可清除。布局保存在当前浏览器与服务端口下，跨电脑或端口使用请导出布局 JSON 并保留原板。镜像与编译文件可能留在系统临时目录。导出文件可能包含设计数据。仅打开可信输入，详见[安全说明](SECURITY.md)。
 
 
 ## 路线图与反馈

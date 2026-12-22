@@ -4,8 +4,12 @@ import { modules } from './links.mjs'
 import { Sound } from './sound.mjs'
 import { Workbench } from './debug.mjs'
 import { Viewer } from './scene.mjs'
+import { FlatViewer } from './flat.mjs'
+import { localRequest } from './external.mjs'
 import { Engine } from './engine.mjs'
 import { catalogUI, espUI } from './catalog.mjs'
+import { layoutEditor } from './editor.mjs'
+import { placedBoard } from './layout.mjs'
 import {
   bind, roles, quantity, modelNames, padRole, capability, espTarget, mappingIssue, validAmount, diodeTypes, valuedTypes,
 } from './library.mjs'
@@ -75,7 +79,7 @@ let arm,
   paused = false,
   power = false,
   keys = new Set(),
-  lib = JSON.parse(localStorage.boardlabPublicModels || '{}'),
+  lib = savedModels(),
   conf = {},
   sound = new Sound(),
   signal = null,
@@ -87,9 +91,52 @@ let arm,
   ghost = false,
   stamp = 0,
   boot = false
+function savedModels() {
+  try { return JSON.parse(localStorage.boardlabPublicModels || '{}') || {} } catch { return {} }
+}
 const pBy = (r) => b.parts.find((p) => p.ref === r),
   qBy = (k) => b.pads.find((p) => p.key === k)
 const selectedPart = () => b && pBy(ref)
+let original, additions = [], opening = 0
+const canEdit = (data) => !data.preview && !data.bbox && data.edge.length >= 3 && data.w > 0 && data.h > 0
+const layoutKey = (data) => 'boardlab.layout.v1:' + JSON.stringify([data.uuid, data.title, data.edge])
+const editor = layoutEditor({
+  download,
+  apply(base, items, data, text) {
+    if (base !== original) throw Error('当前 PCB 已切换，请重新打开编辑器')
+    let saved = true
+    try {
+      if (items.length) localStorage.setItem(layoutKey(base),text)
+      else localStorage.removeItem(layoutKey(base))
+    } catch { saved = false }
+    additions = items
+    loadBoard(data, true)
+    say(saved ? '已应用本机布局 · ' + items.length + ' 个新增元件' : '本机存储不可用，本次布局只在当前会话有效，请导出 JSON')
+  },
+})
+click('editBoard', () => {
+  if (!original || !canEdit(original)) return
+  if (power) return say('请先断电，再编辑布局')
+  editor.open(original, additions)
+})
+async function openBoard(base) {
+  const ticket = ++opening
+  let restored = [], warning
+  if (canEdit(base)) {
+    try {
+      const saved = localStorage.getItem(layoutKey(base))
+      if (saved) restored = await editor.restore(base,saved)
+    } catch (e) { warning = '本机布局未恢复 · ' + e.message }
+  }
+  if (ticket !== opening) return
+  original = base
+  additions = restored
+  const empty = canEdit(base) && !base.parts.length && !restored.length
+  loadBoard(placedBoard(base,restored),empty || !!restored.length)
+  if (warning) dialog('布局载入失败',warning)
+  else if (empty) editor.open(base,[])
+  else if (restored.length) say('已恢复本机布局 · ' + restored.length + ' 个新增元件')
+}
 espUI(selectedPart)
 const cadFields = ['cadAngle','cadTilt','cadRoll','cadX','cadY','cadZ','cadScale']
 catalogUI(selectedPart, (part, profile, cad, pose, manual) => {
@@ -137,6 +184,7 @@ function release() {
 }
 addEventListener('blur', release)
 function key(e) {
+  if ($('layout').open) return
   if (
     e.type === 'keydown' &&
     ($('modal').open ||
@@ -342,7 +390,7 @@ audioUI()
 function focusProbe(i) {
   probe = i
   each('[data-probe]', (el) => el.classList.toggle('active', +el.dataset.probe === i))
-  txt('target', i < 0 ? '拖动旋转 · 右键平移 · 滚轮缩放' : '点选焊盘或引脚 · 再点同一表笔取消')
+  txt('target', i < 0 ? (view.flat ? '二维俯视 · 点击焊盘测量' : '拖动旋转 · 右键平移 · 滚轮缩放') : '点选焊盘或引脚 · 再点同一表笔取消')
 }
 each('[data-probe]', (el) => {
   let j = +el.dataset.probe
@@ -463,7 +511,7 @@ function save() {
   try {
     localStorage.boardlabPublicModels = JSON.stringify(lib)
   } catch {
-    lib = JSON.parse(localStorage.boardlabPublicModels || '{}')
+    lib = savedModels()
     return say('本地映射库空间不足，请缩小文件')
   }
   let r = ref
@@ -641,8 +689,9 @@ function report() {
   button(el, '导出板级数据', () => download('board.json', JSON.stringify(b, null, 2)))
 }
 click('report', report)
-function loadBoard(data) {
+function loadBoard(data, quiet = false) {
   document.body.classList.remove('empty')
+  $('editBoard').hidden = !canEdit(data)
   for (let id of ['power', 'pause', 'step', 'volts', 'supply', 'debug'])
     $(id).disabled = !!data.preview || !data.parts.length
 
@@ -663,7 +712,7 @@ function loadBoard(data) {
     b.notes.push('兼容工程 · 请核对模块是否有母座，未更改原板')
   $('step').title = arm || b.armMode ? '单步 Thumb 指令' : '单步 2 微秒'
   document.body.classList.toggle('armMode', b.armMode)
-  $('inspect3').hidden = !b.parts.length
+  $('inspect3').hidden = !!view.flat || !b.parts.length
   $('cold').hidden = !b.armMode
 
   const showDisplay = b.armMode && !!binding.parts[2]
@@ -736,7 +785,7 @@ function loadBoard(data) {
     view.select('', '')
     txt('nettag', '')
   }
-  each('[data-tab]', (el) => (el.disabled = b.preview && el.dataset.tab !== 'meters'))
+  each('[data-tab]', (el) => (el.disabled = (b.preview || !b.parts.length) && el.dataset.tab !== 'meters'))
   txt(
     'stats',
     b.w.toFixed(2) +
@@ -748,9 +797,24 @@ function loadBoard(data) {
         : b.parts.length + ' 元件 · ' + b.nets.length + ' 网络' + (!b.lines.length ? ' · 未布线' : '')),
   )
   document.title = 'BoardLab · ' + b.name + ' / ' + b.title
-  if (b.preview || b.notes.length) report()
-  else if (!conf.pos) powerSettings()
+  if (!quiet) {
+    if (b.preview || b.notes.length) report()
+    else if (!conf.pos) powerSettings()
+  }
   stamp = performance.now()
+}
+let picking = false
+async function pickProject(mode) {
+  if (picking) return
+  picking = true
+  const buttons = ['openProject', 'openFolder', 'openPCB', 'import'].map($)
+  for (const button of buttons) button.disabled = true
+  try {
+    await load(mode)
+  } finally {
+    for (const button of buttons) button.disabled = false
+    picking = false
+  }
 }
 async function load(k, body) {
   try {
@@ -771,7 +835,7 @@ async function load(k, body) {
       $('boards'),
       pr.boards.map((z, i) => [i, z.title]),
     )
-    loadBoard(pr.boards[0])
+    await openBoard(pr.boards[0])
     boot = true
   } catch (e) {
     if (project) $('projects').value = project.key
@@ -779,7 +843,7 @@ async function load(k, body) {
   }
 }
 $('projects').onchange = (e) => load(e.target.value)
-$('boards').onchange = (e) => loadBoard(project.boards[+e.target.value])
+$('boards').onchange = (e) => openBoard(project.boards[+e.target.value])
 click('reload', () => load(project.key))
 click('import', () => {
   let el = dialog('打开本地工程', '选择嘉立创专业版文件夹工程、完整 ZIP 或 Gerber。原工程只读。\n')
@@ -791,7 +855,7 @@ click('import', () => {
   ])
     button(el, name, () => {
       $('modal').close()
-      load(k)
+      pickProject(k)
     })
 })
 $('zipfile').onchange = () => {
@@ -805,15 +869,61 @@ $('zipfile').onchange = () => {
 function help() {
   dialog(
     '使用文档',
-    '打开工程　选择 .eprj3 和配套目录，或选择完整 ZIP。打开文件夹会读取其中的工程文件。单独导入 .epcb2 时可能缺少库和原理图。Gerber 只供查看几何。\n\n查看　拖动旋转，右键平移，滚轮缩放。点击器件检查脚序，点击引脚追踪网络。选择表笔后点焊盘测量。\n\n仿真　先核对器件与模型，设置电源正负端和电压，再上电。数字键 1–9 按位号顺序操作开关。故障改动只影响当前副本。\n\n固件　核对 MCU 型号、供电及映射，导入 ELF、HEX 或 BIN，点击虚拟烧录后运行。编译需要外部工具链。STM32F103 执行需要先运行 install-arm.cmd。\n\n器件库　运行 install-catalog.cmd 后重启。在「器件与模型 → 查找模型」中核对脚号、匹配静态外形。可把 STEP、STP 或 3DS 放入 tools/models。只有带电气模型或固件后端的器件能参与仿真。\n\nESP 固件　运行 install-esp.cmd 后选择 ESP32、S3 或 C3 和整片 Flash BIN。独立串口控制台不联动 PCB 引脚。\n\n仅打开可信文件。模型和测量结果不能替代实测或制造审查。',
+    '打开工程　选择 .eprj3 和配套目录，或选择完整 ZIP。打开文件夹会读取其中的工程文件。单独导入 .epcb2 时可能缺少库和原理图。Gerber 只供查看几何。\n\n布局　空板自动进入编辑。断电后可点「编辑布局」，从左侧拖入元件，按 R 旋转。右侧输入坐标和引脚网络，应用到三维后在本机保存。导出的布局文件需配合原板使用。\n\n查看　拖动旋转，右键平移，滚轮缩放。点击器件检查脚序，点击引脚追踪网络。选择表笔后点焊盘测量。\n\n仿真　先核对器件与模型，设置电源正负端和电压，再上电。数字键 1–9 按位号顺序操作开关。故障改动只影响当前副本。\n\n固件　核对 MCU 型号、供电及映射，导入 ELF、HEX 或 BIN，点击虚拟烧录后运行。编译需要外部工具链。在「组件管理」按需安装固件执行器和编译器。\n\n器件库　便携包内置封装与常用模型。需要外部 STEP 转换时从「组件管理」安装完整库。在「器件与模型 → 查找模型」中核对脚号、匹配静态外形。可把 STEP、STP 或 3DS 放入 tools/models。只有带电气模型或固件后端的器件能参与仿真。\n\nESP 固件　从「组件管理」安装 ESP 固件控制台后选择 ESP32、S3 或 C3 和整片 Flash BIN。独立串口控制台不联动 PCB 引脚。\n\n仅打开可信文件。模型和测量结果不能替代实测或制造审查。',
   )
 }
 click('help', help)
 click('docs', help)
+const components = [
+  ['arm','STM32F103 固件执行','运行已编译的 STM32 固件','install-arm.cmd'],
+  ['toolchains','ARM 和 AVR 编译器','从 C / C++ 源码编译固件','install-compilers.cmd'],
+  ['esp','ESP 固件控制台','运行 ESP32、S3 和 C3 的 Flash 镜像','install-esp.cmd'],
+  ['catalog','完整 STEP 库与转换器','更多三维模型和本地 STEP 转换，下载量较大','install-catalog.cmd'],
+]
+function manageComponents() {
+  const panel=dialog('组件管理')
+  const box=document.createElement('div')
+  box.id='componentList'
+  box.textContent='正在检查本机组件…'
+  panel.append(box)
+  async function update(id) {
+    try {
+      const {stats,ready,message,running}=await localRequest('components',id?'install':'status',id || '')
+      if (!box.isConnected || !$('modal').open) return
+      const intro=document.createElement('p')
+      intro.textContent='离线可用　'+stats.lands.toLocaleString('zh-CN')+
+        ' 种封装 · '+stats.models.toLocaleString('zh-CN')+' 个三维模型'
+      box.replaceChildren(intro)
+      for (const [key,name,use,script] of components) {
+        const row=document.createElement('div'), info=document.createElement('div')
+        const label=document.createElement('strong'), note=document.createElement('small')
+        label.textContent=name
+        note.textContent=use+' · '+script
+        info.append(label,note)
+        row.append(info)
+        const btn=button(row,running===key?'安装中…':ready[key]?'已安装':'安装',() => {
+          if (!confirm('联网下载并安装「'+name+'」到程序目录？请确保目录可写，安装过程中保持 BoardLab 打开。')) return
+          for (const el of box.querySelectorAll('button')) el.disabled=true
+          update(key)
+        })
+        btn.disabled=!!running || ready[key]
+        box.append(row)
+      }
+      const status=document.createElement('p')
+      status.setAttribute('role','status')
+      status.textContent=message || '可选组件按需联网安装，无需手动配置 Python 或环境变量。'
+      box.append(status)
+      if (running) setTimeout(() => { if (box.isConnected && $('modal').open) update() },2000)
+    } catch(e) { box.textContent=e.message }
+  }
+  update()
+}
+click('startComponents',manageComponents)
+click('components',manageComponents)
 click('about', () =>
   dialog(
     '关于 BoardLab',
-    'BoardLab 3.1.1\n三维 PCB 可视化与交互式电路仿真平台\n\n工程由本机回环服务读取。未启用云同步，启动时不连接外部设备。\n\n许可信息请参阅 LICENSE 和 THIRD_PARTY_NOTICES.md。',
+    'BoardLab 3.2.0\n三维 PCB 可视化与交互式电路仿真平台\n\n工程由本机回环服务读取。未启用云同步，启动时不连接外部设备。\n\n许可信息请参阅 LICENSE 和 THIRD_PARTY_NOTICES.md。',
   ),
 )
 click('settings', () => {
@@ -841,9 +951,9 @@ click('settings', () => {
     location.reload()
   })
 })
-click('openProject', () => load('file'))
-click('openFolder', () => load('folder'))
-click('openPCB', () => load('pcb'))
+click('openProject', () => pickProject('file'))
+click('openFolder', () => pickProject('folder'))
+click('openPCB', () => pickProject('pcb'))
 each(
   '[data-view]',
   (e) =>
@@ -1038,7 +1148,7 @@ function tick(t) {
   requestAnimationFrame(tick)
 }
 function initialize() {
-  view = new Viewer($('view'), {
+  const actions = {
     mode: () => probe >= 0,
     error: say,
     measure,
@@ -1051,7 +1161,17 @@ function initialize() {
       }
     },
     hover: (h) => txt('tooltip', h.pad?.ref ? h.pad.key + ' · ' + (h.pad.net || 'NC') : h.ref || ''),
-  })
+  }
+  try {
+    view = new Viewer($('view'), actions)
+  } catch (e) {
+    console.warn('三维视图不可用',e)
+    view = new FlatViewer($('view'),actions)
+    document.querySelector('[data-view=home]').parentElement.hidden=true
+    $('bare').hidden=$('ghost').hidden=true
+    txt('applyLayout','应用布局')
+    txt('target','WebGL 2 不可用 · 已切换二维俯视')
+  }
   labUI = new Workbench({
     say,
     download,

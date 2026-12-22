@@ -10,11 +10,17 @@ Windows 包另含原厂 node.exe、NAudio.dll 和许可文件。Node.js 的完�
 
 ## 第三方组件明细 · Third-party notices
 
+### Included KiCad data in the 3.2 Windows package
+
+The data collection in tools/catalog is separate from the MIT application. © 2018–2026 KiCad Community and the individual contributors listed in the accompanying symbols-copyright.txt, footprints-copyright.txt and packages-copyright.txt. The original attribution and license texts are retained there. The collection and its adaptations are distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) with the [KiCad library exception](https://www.kicad.org/libraries/license/). Keep these notices and the same terms with redistributed collections. No endorsement or warranty is implied.
+
+The input packages are Debian KiCad 10.0.8-1 [symbols](https://deb.debian.org/debian/pool/main/k/kicad-symbols/), [footprints](https://deb.debian.org/debian/pool/main/k/kicad-footprints/) and [3D packages](https://deb.debian.org/debian/pool/main/k/kicad-packages3d/). BoardLab extracts names, pin labels, pad geometry and model associations, converts coordinates, tessellates selected STEP models to rounded vertex data, then indexes and compresses the results. Only model entries marked CC-BY-SA-4.0-with-exception in the upstream notices are included. The separate full STEP installation retains the original upstream terms for each file.
+
 ### Optional local libraries and emulators
 
-- The offline index is generated locally from KiCad 10.0.8 symbol, footprint and 3D model packages. [KiCad library license and exception](https://www.kicad.org/libraries/license/) and the Debian package copyright notices apply. The installer preserves the notices in tools/catalog. Redistribution of a library or its derivatives requires separate review.
+- The component manager and optional installation scripts fetch the [Python 3.14.4 Windows embeddable distribution](https://www.python.org/downloads/release/python-3144/) when needed. It is used privately for installation and is excluded from both release archives.
 - The optional STEP converter uses occt-import-js 0.0.23 and Open CASCADE Technology. The installer extracts their license files alongside the converter. Proteus model files remain in the user's installation and are subject to the user's license. No Proteus library, texture or VSM runtime is distributed.
-- The ESP console runs separate Espressif QEMU 9.0.0 executables with their ROM images. See the [QEMU licensing notes](https://www.qemu.org/docs/master/about/license.html) and the applicable upstream terms for individual files. No optional packages, generated indexes, local models or emulator binaries are included in the BoardLab archives.
+- The ESP console runs separate Espressif QEMU 9.0.0 executables with their ROM images. See the [QEMU licensing notes](https://www.qemu.org/docs/master/about/license.html) and the applicable upstream terms for individual files. Optional packages, private models and emulator binaries are excluded from the BoardLab archives.
 
 ## Included JavaScript and assets
 
@@ -24,7 +30,7 @@ Windows 包另含原厂 node.exe、NAudio.dll 和许可文件。Node.js 的完�
 | [fflate](https://www.npmjs.com/package/fflate/v/0.8.4) | 0.8.4, browser ESM used as zip.mjs | MIT. Keep [notice](licenses/fflate.txt). |
 | [AVR8js](https://www.npmjs.com/package/avr8js/v/0.21.1) | 0.21.1, bundled ES module with local errors for SLEEP and unsupported instructions | MIT. Keep [notice](licenses/avr8js.txt). |
 
-These three upstream package manifests declare no runtime npm dependencies. The listed MIT terms do not require a separate source offer. The app draws components and textures procedurally. No external CAD collection, font binaries or user models are supplied. System fonts are referenced by family. The icon is an inline-shape SVG asset.
+These three upstream package manifests declare no runtime npm dependencies. The listed MIT terms do not require a separate source offer. The app combines procedural component graphics with the KiCad data described above. No font binaries or user models are supplied. System fonts are referenced by family. The icon is an inline-shape SVG asset.
 
 ## Windows core
 

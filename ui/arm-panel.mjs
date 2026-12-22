@@ -229,7 +229,7 @@ export class ArmPanel {
     else this.cpu = !this.cpu
     for (let [i, p] of this.binding.parts.entries()) {
       if (!p || screen !== (i === 2)) continue
-      let obj = this.view.bodies[p.ref].plug
+      let obj = this.view.bodies[p.ref]?.plug
       if (!obj) continue
       obj.visible = screen ? this.display : this.cpu
       obj.traverse((q) => (q.userData.removed = !obj.visible))

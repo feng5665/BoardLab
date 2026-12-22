@@ -3,6 +3,9 @@ import test from 'node:test'
 import { Sound } from '../ui/sound.mjs'
 import assert from 'node:assert/strict'
 import { boards } from '../board.mjs'
+import {
+  presets, nextRef, conflict, origin, snap, landAt, placedBoard, encodeLayout, decodeLayout,
+} from '../ui/layout.mjs'
 import { zipSync, strToU8, unzipSync } from '../zip.mjs'
 import { Engine } from '../ui/engine.mjs'
 import { bind, quantity, espTarget, fitFootprint, padRole, compatiblePins } from '../ui/library.mjs'
@@ -17,6 +20,68 @@ import { validateFlash } from '../esp.mjs'
 import { Catalog } from '../catalog.mjs'
 import { randomUUID } from 'node:crypto'
 
+function blankBoard(segments = false) {
+  const rows = []
+  function add(type, value) {
+    rows.push(JSON.stringify({ type, id: String(rows.length), ticket: 1 })+'||'+JSON.stringify(value)+'|')
+  }
+  add('DOCHEAD', { docType: 'PCB', uuid: randomUUID() })
+  add('META', { title: 'Empty' })
+  if (segments) {
+    for (const [startX,startY,endX,endY] of [
+      [-500,2000,2500,2000],[-500,0,2500,0],[2500,0,2500,2000],[-500,2000,-500,0],
+    ]) add('LINE', {layerId:11,startX,startY,endX,endY})
+  } else add('POLY', {layerId:11,path:['R',-500,2000,3000,2000]})
+  return boards(Buffer.from(zipSync({'pcb/main.epcb2': strToU8(rows.join('\n'))})))[0]
+}
+function resistor(ref,x,y) {
+  return {spec:presets.get('std/R'),ref,value:'1k',x,y,angle:0,bottom:false,nets:{}}
+}
+test('empty Pro PCB, offset outline, reversible placement and logical divider', () => {
+  const base = blankBoard()
+  assert.deepEqual(blankBoard(true).edge,base.edge)
+  assert.deepEqual(origin(base).map(n => +n.toFixed(3)),[-12.7,0])
+  assert.deepEqual(snap(base,-2.8,19.9,0.5),{x:-2.7,y:20})
+  const a = resistor('R1',0,10), b = resistor('R2',0,20)
+  a.nets = {1:'V',2:'MID'}
+  b.nets = {1:'MID',2:'G'}
+  const result = placedBoard(base,[a,b])
+  assert.equal(nextRef(result,[],'R'),'R3')
+  assert.equal(base.pads.length+base.parts.length,0)
+  assert.equal(placedBoard(base,[]),base)
+  assert.notEqual(result.pads[1].island,result.pads[2].island)
+  const sim = new Engine(bind(result),{pos:'R1.1',neg:'R2.2',volts:5})
+  assert.ok(Math.abs(sim.run(0.4).read('R1.2')-2.5)<0.01)
+  assert.match(conflict(result,[],resistor('R3',0,10)),/原板/)
+})
+test('layout mirroring, clearances, cut-in and mounting holes', () => {
+  const base=blankBoard(), a=resistor('R1',10,12)
+  const b={...a,ref:'R2',bottom:true,angle:90}
+  const q=landAt(b,b.spec.lands[0])
+  assert.deepEqual([q.x,q.y,q.layer],[10,17.08,12])
+  assert.match(conflict(base,[a],b),/重叠/)
+  a.spec=b.spec=presets.get('std/R0805')
+  assert.equal(conflict(base,[a],b),'')
+  assert.equal(landAt(b,b.spec.lands[0]).layer,2)
+  assert.match(conflict(base,[a],{...b,bottom:false}),/重叠/)
+  assert.match(conflict(base,[a],{...b,ref:a.ref}),/位号/)
+  assert.match(conflict(base,[],{...a,y:0}),/板框/)
+  assert.match(conflict({...base,radius:5},[],{...a,x:-11,y:1}),/板框/)
+  assert.match(conflict({...base,pads:[{x:10,y:12,hole:3}]},[],a),/孔位/)
+  const edge=[[0,0],[20,0],[20,20],[10.2,20],[10.2,10],[9.8,10],[9.8,20],[0,20]]
+  assert.match(conflict({...base,edge},[],a),/板边/)
+})
+test('layout round trip and rejected imports', async () => {
+  const base=blankBoard(), a=resistor('R1',10,10)
+  a.nets[2]='GND'
+  const text=encodeLayout(base,[a])
+  const restore=(s) => decodeLayout(base,s,id => presets.get(id))
+  assert.equal(encodeLayout(base,await restore(text)),text)
+  await assert.rejects(restore(encodeLayout(blankBoard(),[a])),/不匹配/)
+  await assert.rejects(restore(encodeLayout(base,[a,a])),/位号/)
+  for (const invalid of [{angle:45},{nets:{3:'GND'}},{ref:'!'}, {x:1e6},{spec:{id:'missing'}}])
+    await assert.rejects(restore(encodeLayout(base,[{...a,...invalid}])))
+})
 function makeDivider(fpName = 'RES-AXIAL', values = { Value: '1k' }) {
   const rows = []
   const row = (type, id, value) =>

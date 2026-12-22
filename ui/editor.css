@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: MIT */
+#editBoard { border-color: #88bab3; background:#edf9f6; color:var(--teal); font-weight:600; }
+#layout {
+  color-scheme:light;
+  width:100vw;
+  height:100dvh;
+  max-width:100vw;
+  max-height:100dvh;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:white;
+  font-size:13px;
+}
+#layout[open] { display:flex; flex-direction:column; }
+.layoutTop { min-height:56px; padding:10px 16px; border-bottom:1px solid var(--line); }
+.layoutTop strong { font-size:16px; white-space:nowrap; }
+#layoutName { color:#526777; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-left:10px; }
+#layout strong { font-weight:600; }
+#layout :is(button,input,select) { border-radius:5px; }
+#layout small { font-size:12px; line-height:1.65; color:#547082; }
+.layoutBody { display:grid; flex:1; min-height:0; grid-template-columns:clamp(210px,18vw,290px) minmax(420px,1fr) clamp(255px,21vw,325px); }
+.layoutBody section { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.layoutLibrary, .layoutInspector { padding:16px 14px 12px; gap:12px; overflow:auto; }
+#layout .layoutBody strong { font-size:14px; }
+.layoutFilters button, #layoutPages button { flex:1; }
+#layoutChoices { flex:1; min-height:100px; overflow:auto; }
+#layoutChoices button {
+  width:100%; height:58px; padding:5px 8px; border:1px solid transparent; text-align:left;
+  display:grid; grid-template-columns:38px minmax(0,1fr); grid-template-rows:1fr 1fr; gap:0 9px;
+}
+#layoutChoices b { font-weight:600; }
+#layoutChoices :is(b,small) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#layoutChoices canvas { grid-row:span 2; width:38px; height:38px; border-radius:6px; background:#eef5f5; }
+#layoutChoices .active { border-color:#74bcb2; color:#075f59; background:#e9f7f5; }
+#layout .layoutWork { border-inline:1px solid var(--line); }
+.layoutBar,.layoutFoot { padding:8px 12px; flex-wrap:wrap; }
+.layoutBar label { display:flex; align-items:center; gap:6px; margin:0; }
+#layoutStage { position:relative; min-height:0; flex:1; background:#f3f7f9; border-block:1px solid var(--line); overflow:hidden; }
+#layoutCanvas { position:absolute; inset:0; width:100%; height:100%; outline:0; touch-action:none; }
+#layoutHint {
+  pointer-events:none; position:absolute; top:14px; left:50%; transform:translateX(-50%); width:max-content;
+  max-width:93%; border:1px solid #cbdcde; border-radius:6px; padding:6px 12px; color:#11685f;
+  background:#fffffff5; box-shadow:0 2px 8px #2346540d; overflow-wrap:anywhere;
+}
+#layoutHint.bad { color:#a03917; background:#fff5ed; border-color:#edb49d; }
+#layoutZoom { position:absolute; right:14px; bottom:14px; display:grid; gap:5px; }
+#layoutZoom button { width:33px; font-size:18px; }
+.layoutFoot { min-height:38px; color:#51697a; font-size:12px; }
+#layoutCoord { font-family:Consolas,monospace; }
+#layoutEmpty { background:#f4f8fa; padding:14px; border-radius:6px; color:#4a6577; line-height:1.75; }
+#layoutEmpty strong { color:var(--ink); }
+#layoutEmpty p:last-child { margin-bottom:0; }
+#layoutProps { display:flex; flex-direction:column; min-height:265px; flex:1; gap:6px; }
+#layoutFP { overflow-wrap:anywhere; }
+.layoutFields { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:5px 0; }
+#layout .layoutFields label { display:grid; gap:4px; min-width:0; margin:0; font-size:12px; }
+.layoutFields input { width:100%; }
+.layoutActions { flex-wrap:wrap; gap:5px; margin:2px 0 12px; }
+.layoutActions button { flex:auto; padding:0 6px; }
+#deleteLayout { color:#b13f28; }
+#layoutPins { overflow:auto; min-height:58px; }
+#layoutPins label { display:grid; margin:4px 0; grid-template-columns: minmax(0,1fr) 52%; gap:6px; align-items:center; }
+#layoutPins span { overflow-wrap:anywhere; font:13px Consolas,monospace; }
+#layoutPins input { width:100%; height:29px; }
+.layoutNote { margin-top:auto; padding-top:10px; border-top:1px solid var(--line); }
+@media(max-width:1160px) {
+  .layoutLibrary,.layoutInspector { padding:11px 9px; }
+  .layoutBar { padding:6px; gap:4px; }
+  .layoutBar :is(select,button) { padding:0 5px; }
+  .layoutFoot { gap:4px; }
+}

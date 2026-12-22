@@ -28,7 +28,7 @@ export async function startEsp(target, bytes) {
   const [arch] = targets.get(target)
   const root = path.join(base, 'tools', 'esp', arch, 'qemu')
   const exe = path.join(root, 'bin', 'qemu-system-' + arch + '.exe')
-  if (!fs.existsSync(exe)) throw Error('请先运行 install-esp.cmd 安装 ESP 后端')
+  if (!fs.existsSync(exe)) throw Error('请在「组件管理」安装 ESP 固件控制台')
   const cache = path.join(base, '.cache')
   fs.mkdirSync(cache, { recursive: true })
   const cwd = fs.mkdtempSync(path.join(cache, 'esp-'))

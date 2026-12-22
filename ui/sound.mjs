@@ -5,7 +5,7 @@ export class Sound {
     this.enabled = this.pending = false
     this.level = 0.08
     this.error = ''
-    this.choice = localStorage.boardlabPublicSink || ''
+    try { this.choice = localStorage.boardlabPublicSink || '' } catch { this.choice = '' }
     this.token = crypto.randomUUID()
     $('sink').onfocus = () => this.refresh()
     setInterval(() => {
@@ -14,7 +14,8 @@ export class Sound {
     $('sink').onchange = () => {
       this.mute()
       this.listWarning = this.error = ''
-      this.choice = localStorage.boardlabPublicSink = $('sink').value
+      this.choice = $('sink').value
+      try { localStorage.boardlabPublicSink = this.choice } catch {}
       this.status()
       $('sink').blur()
     }

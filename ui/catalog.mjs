@@ -101,7 +101,10 @@ export function catalogUI(current, apply) {
         const group = await loadCad(item.model)
         if (seq !== selection) return
         asset = group
-        draw()
+        try { draw() } catch {
+          release()
+          text('cadPreview','三维预览不可用，仍可查看引脚并在布局中放置元件。')
+        }
         controls()
       }
     } catch (e) {
@@ -116,7 +119,7 @@ export function catalogUI(current, apply) {
       const result = await localRequest('catalog', 'search', $('catalogQuery').value, null, { kind, offset })
       if (seq !== query) return
       const { stats, rows, total } = result
-      text('catalogStats', fmt(stats.symbols) + ' 条引脚资料　' + fmt(stats.models) + ' 个 STEP　' +
+      text('catalogStats', fmt(stats.symbols) + ' 条引脚资料　' + fmt(stats.models) + ' 个三维模型　' +
         'Proteus ' + stats.proteus + ' 个')
       $('catalogResults').replaceChildren()
       text('catalogPage', (total ? start + 1 : 0) + '–' + (start + rows.length) + ' / ' + fmt(total))

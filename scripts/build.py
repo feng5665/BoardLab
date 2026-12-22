@@ -38,13 +38,16 @@ def desktop():
     with fetch('node.zip', 'https://nodejs.org/dist/v24.18.0/node-v24.18.0-win-x64.zip',
                '0ae68406b42d7725661da979b1403ec9926da205c6770827f33aac9d8f26e821') as z:
         for src, dest in [('node.exe', 'node.exe'), ('LICENSE', 'licenses/node.txt')]:
-            Path(dest).write_bytes(z.read('node-v24.18.0-win-x64/' + src))
+            data = z.read('node-v24.18.0-win-x64/' + src)
+            # Windows locks node.exe while the desktop server is running.
+            if not Path(dest).is_file() or Path(dest).read_bytes() != data:
+                Path(dest).write_bytes(data)
     with fetch('naudio.zip', 'https://api.nuget.org/v3-flatcontainer/naudio/1.10.0/naudio.1.10.0.nupkg',
                'e4a80eed41dad794695f9c114432de4667d20bdfa80825aa94d159708cf29217') as z:
         Path('NAudio.dll').write_bytes(z.read('lib/net35/NAudio.dll'))
     compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     flags = [compiler, '/nologo', '/platform:x64', '/codepage:65001', '/optimize+', '/debug-']
-    subprocess.run(flags + ['/target:winexe', '/out:BoardLab.exe',
+    subprocess.run(flags + ['/target:winexe', '/out:BoardLab.exe', '/win32icon:assets/BoardLab.ico',
                             '/reference:System.Windows.Forms.dll', 'Launcher.cs'], check=True)
     subprocess.run(flags + ['/target:exe', '/out:BoardAudio.exe', '/reference:System.Web.Extensions.dll',
                             '/reference:NAudio.dll', 'BoardAudio.cs'], check=True)

@@ -10,15 +10,25 @@ const root = fileURLToPath(new URL('./tools/catalog/', import.meta.url))
 const normalize = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
 function index(name) {
   const file = path.join(root, name + '.json')
-  if (!fs.existsSync(file) || !fs.existsSync(path.join(root, name + '.pack'))) return new Map()
-  return new Map(Object.entries(JSON.parse(fs.readFileSync(file, 'utf8'))))
+  const pack = path.join(root, name + '.pack')
+  if (!fs.existsSync(file) || !fs.existsSync(pack)) return new Map()
+  try {
+    const size = fs.statSync(pack).size
+    const rows = Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))
+    if (rows.some(([,a]) => !Array.isArray(a) || !Number.isSafeInteger(a[0]) || a[0]<0 ||
+        !Number.isSafeInteger(a[1]) || a[1]<=0 || a[0]+a[1]>size)) throw Error()
+    return new Map(rows)
+  } catch {
+    console.warn('已跳过损坏的器件索引 '+name+'，请重新解压便携包')
+    return new Map()
+  }
 }
-function unpack(name, [offset, size]) {
+function unpack(name, [offset, size], compressed = false) {
   const fd = fs.openSync(path.join(root, name + '.pack'), 'r')
   try {
     const buf = Buffer.alloc(size)
     if (fs.readSync(fd, buf, 0, size, offset) !== size) throw Error('模型库数据不完整')
-    return inflateSync(buf, { maxOutputLength: 128 * 1024 * 1024 })
+    return compressed ? buf : inflateSync(buf, { maxOutputLength: 128 * 1024 * 1024 })
   } finally {
     fs.closeSync(fd)
   }
@@ -27,7 +37,9 @@ function localModels() {
   const models = new Map()
   function scan(dir, source, depth = 0) {
     if (!dir || !fs.existsSync(dir)) return
-    for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+    let files
+    try { files = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const f of files) {
       if (f.isSymbolicLink()) continue
       const file = path.join(dir, f.name)
       if (f.isDirectory() && depth < 3) scan(file, source + '/' + f.name, depth + 1)
@@ -85,7 +97,10 @@ export class Catalog {
   constructor() {
     this.symbols = index('symbols')
     this.footprints = index('footprints')
+    this.lands = index('lands')
+    this.meshes = index('meshes')
     this.models = index('models')
+    for (const id of this.meshes.keys()) if (!this.models.has(id)) this.models.set(id,null)
     this.files = localModels()
     this.byFile = new Map()
     for (const id of this.files.keys()) {
@@ -113,7 +128,13 @@ export class Catalog {
       const [group, name] = id.split(':')
       this.rows.push({ id, group, name, model: id })
     }
+    this.placeable = this.rows.filter((r) => r.count && this.lands.has(r.fp))
+    for (const [fp, [,,, count]] of this.lands) {
+      const [group, name] = fp.split(':')
+      this.placeable.push({ id: 'fp/' + fp, group, name, fp, count, model: this.modelFor(fp) })
+    }
     this.stats = {
+      lands: this.lands.size,
       symbols: this.symbols.size, indexed: this.symbols.size - this.extras.size,
       footprints: this.footprints.size, models: this.models.size, local: this.files.size,
       proteus: [...this.files.keys()].filter((k) => k.startsWith('Proteus/')).length,
@@ -129,7 +150,7 @@ export class Catalog {
   search(query = '', kind = 'all', offset = 0) {
     const q = normalize(query)
     const alias = q && this.match({ model: query, pins: [] })?.id
-    const rows = this.rows.filter((r) => {
+    const rows = (kind === 'place' ? this.placeable : this.rows).filter((r) => {
       if (kind === 'all' && !r.count && this.symbols.get(r.id)?.[2] === r.id) return false
       if (kind === 'pins' && !r.count) return false
       if (kind === 'mcu' && (!r.count || !/^(MCU_|RF_Module|Local_Module)/.test(r.group))) return false
@@ -142,6 +163,19 @@ export class Catalog {
       rows.sort((a, b) => score(a) - score(b))
     }
     return { stats: this.stats, total: rows.length, rows: rows.slice(offset, offset + 48) }
+  }
+  pattern(id) {
+    const symbol = !id.startsWith('fp/')
+    const fp = symbol ? this.symbols.get(id)?.[2] : id.slice(3)
+    if (!this.lands.has(fp)) throw Error('未找到封装，请运行 install-catalog.cmd --lands 后重启')
+    const pattern = JSON.parse(unpack('lands', this.lands.get(fp)))
+    const profile = symbol ? this.profile(id) : {
+      id: 'Footprint:' + fp.split(':')[1], fp, model: this.modelFor(fp),
+      pins: Object.fromEntries(pattern.pads.map(([num]) => [num, ''])),
+    }
+    if (profile.model && !profile.pads && this.footprints.has(fp))
+      profile.pads = JSON.parse(unpack('footprints', this.footprints.get(fp)))
+    return { profile, ...pattern }
   }
   profile(id) {
     if (this.extras.has(id)) return { id, ...this.extras.get(id) }
@@ -189,7 +223,7 @@ export class Catalog {
     }
   }
   readModel(id) {
-    if (this.models.has(id)) return unpack('models', this.models.get(id))
+    if (this.models.get(id)) return unpack('models', this.models.get(id))
     const file = this.files.get(id)
     if (!file || !fs.lstatSync(file).isFile()) throw Error('未找到本机三维模型')
     if (fs.statSync(file).size > 64 * 1024 * 1024) throw Error('三维文件超过 64 MiB')
@@ -226,10 +260,10 @@ function triangles3ds(b) {
   return parts
 }
 let occt
-export async function convertModel(id, bytes) {
+export async function convertModel(id, bytes, folder = root) {
   if (/\.3ds$/i.test(id)) return triangles3ds(bytes)
-  if (!fs.existsSync(path.join(root, 'occt-import-js.js'))) throw Error('请先运行 install-catalog.cmd')
-  occt ??= await createRequire(import.meta.url)(path.join(root, 'occt-import-js.js'))()
+  if (!fs.existsSync(path.join(folder, 'occt-import-js.js'))) throw Error('外部 STEP 转换需要双击 install-catalog.cmd，内置模型可离线使用')
+  occt ??= await createRequire(import.meta.url)(path.join(folder, 'occt-import-js.js'))()
   const result = occt.ReadStepFile(bytes, {
     linearUnit: 'millimeter', linearDeflectionType: 'absolute_value', linearDeflection: 0.05,
     angularDeflection: 0.5,
@@ -251,6 +285,7 @@ if (workerData?.boardlabModel) {
 let queue = Promise.resolve()
 const pending = new Map()
 export function meshData(catalog, id) {
+  if (catalog.meshes.has(id)) return Promise.resolve(unpack('meshes',catalog.meshes.get(id),true))
   if (pending.has(id)) return pending.get(id)
   if (pending.size >= 64) throw Error('三维转换队列已满')
   const job = queue.then(() => new Promise((resolve, reject) => {

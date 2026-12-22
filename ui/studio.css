@@ -1,4 +1,14 @@
 /* SPDX-License-Identifier: MIT */
+#componentList { white-space:normal; color:#385363; }
+#componentList > div {
+  display:flex; justify-content:space-between; gap:14px; align-items:center;
+  padding:13px 0; border-top:1px solid #d8e4e6;
+}
+#componentList strong { color:#203444; }
+#componentList small { display:block; margin-top:4px; color:#546b79; }
+#componentList button { min-width:84px; margin:0; }
+#componentList p { margin:12px 0; }
+#componentList p:first-child { background:#e9f8f3; padding:12px; color:#095d54; }
 /* BoardLab 3.1 – light laboratory workspace */
 :root {
   color-scheme: light;

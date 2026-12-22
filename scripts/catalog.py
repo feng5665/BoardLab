@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Build an offline pin index and random-access model pack, outside release archives."""
+"""Build offline KiCad indexes and optional full STEP data."""
 import hashlib
 import json
 import re
@@ -91,6 +91,30 @@ def symbols(raw):
             yield name, fp, pins
 
 
+def land_pattern(text):
+    # Library coordinates are Y-down. Keep all numbered lands, including split thermal pads.
+    pads = []
+    for block in text.split('\n\t(pad "')[1:]:
+        block = block.split('\n\t)', 1)[0]
+        header = re.match(r'([^"]+)" (smd|thru_hole) (\w+)', block)
+        at = re.search(r'\(at ([-.0-9 ]+)\)', block)
+        size = re.search(r'\(size ([-.0-9]+) ([-.0-9]+)\)', block)
+        if not header or not at or not size:
+            continue
+        x, y, *angle = map(float, at[1].split())
+        drill = re.search(r'\(drill (?:oval )?([-.0-9]+)', block)
+        pads.append([header[1], x, -y, float(size[1]), float(size[2]), angle[0] if angle else 0,
+                     float(drill[1]) if drill else 0, header[3] != 'circle'])
+    # Use the fabrication outline, excluding courtyard keepouts around RF antennas.
+    corners = []
+    for line in text.split('\n\t(fp_')[1:]:
+        line = line.split('\n\t)', 1)[0]
+        if '(layer "F.Fab")' in line and line.startswith(('line', 'rect', 'poly', 'arc')):
+            corners.extend((float(x), -float(y)) for x, y in re.findall(
+                r'\((?:start|end|mid|xy) ([-.0-9]+) ([-.0-9]+)\)', line))
+    return dict(pads=pads, corners=corners)
+
+
 def write_index(folder, source, suffix, target):
     index = {}
     pack = folder / (target + '.pack')
@@ -104,6 +128,11 @@ def write_index(folder, source, suffix, target):
             if target == 'symbols':
                 for name, fp, pins in symbols(data):
                     add(path.stem + ':' + name, json.dumps(pins).encode(), fp, len(pins))
+            elif target == 'lands':
+                pattern = land_pattern(data.decode('utf8'))
+                if pattern['pads']:
+                    add(path.parent.stem + ':' + path.stem, json.dumps(pattern).encode(),
+                        count=len(pattern['pads']))
             elif target == 'footprints':
                 text = data.decode('utf8')
                 models = re.findall(r'\(model "[^"]*?/([^/"]+)\.3dshapes/([^"]+)\.step"', text)
@@ -133,6 +162,7 @@ def install(folder, full=True):
         for f in ['occt-import-js.js', 'occt-import-js.wasm', 'license.occt.txt', 'license.occt-import-js.txt']:
             (DEST / f).write_bytes(archive.extractfile('package/dist/' + f).read())
     write_index(folder, 'symbols.deb', '.kicad_sym', 'symbols')
+    write_index(folder, 'footprints.deb', '.kicad_mod', 'lands')
     if full:
         write_index(folder, 'footprints.deb', '.kicad_mod', 'footprints')
         write_index(folder, 'packages.deb', '.step', 'models')
@@ -160,5 +190,14 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory(dir=cache, prefix='catalog-') as work:
         if '--esp' in sys.argv:
             esp(Path(work))
+        elif '--lands' in sys.argv:
+            DEST.mkdir(parents=True, exist_ok=True)
+            write_index(Path(work), 'footprints.deb', '.kicad_mod', 'lands')
         else:
+            # A cancelled download must leave the bundled offline library usable.
+            live = DEST
+            DEST = Path(work) / 'staged'
             install(Path(work), '--lite' not in sys.argv)
+            live.mkdir(parents=True, exist_ok=True)
+            for entry in DEST.iterdir():
+                entry.replace(live / entry.name)

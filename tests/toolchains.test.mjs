@@ -11,6 +11,8 @@ import { createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Catalog, meshData } from '../catalog.mjs'
+import { footprint, placedBoard } from '../ui/layout.mjs'
+import { bind } from '../ui/library.mjs'
 import { f103Pins } from '../ui/links.mjs'
 import { espSession, startEsp } from '../esp.mjs'
 
@@ -79,6 +81,25 @@ test('F103VB executes the reset handler from the upper 64 KiB of Flash', async (
   } finally { await arm({ op: 'dispose', token }) }
 })
 
+test('layout resolves MCU and module contacts and deduplicates thermal pads', (t) => {
+  const c=new Catalog()
+  assert.throws(() => c.pattern('fp/../missing'))
+  if (!c.lands.size || !c.symbols.size) return t.skip('Optional land patterns not installed')
+  for (const [query,count,type] of [
+    ['STM32F103C8T6',48,'F103'],['ESP32-WROOM-32',39,'CATALOG'],['Arduino_Nano_v3.x',30,'AVR'],
+  ]) {
+    const {id}=c.search(query,'place').rows[0]
+    const spec=footprint(id,c.pattern(id))
+    const base={parts:[],pads:[],lines:[],notes:[],silk:[]}
+    const part={spec,ref:'U1',value:spec.value,x:20,y:30,bottom:false,angle:90,nets:{}}
+    const [p]=bind(placedBoard(base,[part])).parts
+    assert.equal(p.pins.length,count)
+    assert.equal(p.type,type)
+    assert.ok(!p.problem && spec.w>0 && spec.h>0)
+    const fp='fp/'+spec.fp
+    assert.equal(footprint(fp,c.pattern(fp)).lands.length,spec.lands.length)
+  }
+})
 test('installed catalog matches order codes, checks F103 pinouts and converts STEP', async (t) => {
   const c = new Catalog()
   assert.throws(() => c.readModel('../package.step'))
@@ -94,6 +115,7 @@ test('installed catalog matches order codes, checks F103 pinouts and converts ST
   if (!c.models.size) return
   const p = c.match({ model: 'ESP-WROOM-32', pins: [] })
   assert.ok(p.pads[1].length === 2 && p.model)
+  if (c.models.get(p.model)) c.meshes.delete(p.model)
   const result = JSON.parse(gunzipSync(await meshData(c, p.model)))
   assert.ok(result.some((m) => m.indices.length > 3 && m.positions.every(Number.isFinite)))
 })

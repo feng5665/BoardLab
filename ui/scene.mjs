@@ -87,7 +87,7 @@ export class Viewer {
       u = x + b.w,
       v = y + b.h,
       r = b.radius || 0
-    if (b.edge.length > 5 && !b.bbox && !r) {
+    if (b.edge.length >= 3 && !b.bbox && !r) {
       shape.moveTo(...b.edge[0])
       b.edge.slice(1).forEach((p) => shape.lineTo(...p))
     } else if (r) {

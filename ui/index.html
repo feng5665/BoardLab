@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="arm.css" />
     <link rel="stylesheet" href="studio.css" />
     <link rel="stylesheet" href="catalog.css" />
+    <link rel="stylesheet" href="editor.css" />
     <link rel="icon" href="logo.svg" />
     <script type="importmap">
       { "imports": { "three": "./three.module.min.js" } }
@@ -18,12 +19,13 @@
   </head>
   <body class="empty">
     <header>
-      <img src="logo.svg" /><strong>BoardLab <sup>3.1.1</sup></strong
+      <img src="logo.svg" /><strong>BoardLab <sup>3.2.0</sup></strong
       ><span class="divide"></span>
       <select id="projects" aria-label="切换工程"></select>
       <select id="boards" aria-label="选择板"></select>
       <button id="reload" title="重新加载" data-icon="reload"></button
-      ><button id="report" data-icon="file">导入报告</button><i></i>
+      ><button id="report" data-icon="file">导入报告</button>
+      <button id="editBoard" hidden>编辑布局</button><i></i>
       <div class="routing">
         <select id="sink" aria-label="输出设备">
           <option>选择输出设备</option></select
@@ -53,9 +55,9 @@
     </header>
     <section id="start">
       <div class="start-top">
-        <img src="logo.svg" alt="" /><strong>BoardLab</strong><sup>3.1.1</sup><i></i>
+        <img src="logo.svg" alt="" /><strong>BoardLab</strong><sup>3.2.0</sup><i></i>
         <button id="startLibrary">器件与三维库</button><button id="startEsp">ESP 固件</button>
-        <button id="docs">使用文档</button><button id="settings">设置</button
+        <button id="startComponents">组件管理</button><button id="docs">使用文档</button><button id="settings">设置</button
         ><button id="about">关于 BoardLab</button>
       </div>
       <div class="inactive">
@@ -66,7 +68,7 @@
         <article>
           <img src="logo.svg" alt="" />
           <h1>打开本地工程</h1>
-          <p>在三维视图中检查电路板，连接虚拟仪器并调试固件。</p>
+          <p>导入空板摆放元件，或打开工程检查电路、调试固件。</p>
           <div class="actions">
             <button class="primary" data-icon="file" id="openProject">打开工程</button>
             <button data-icon="folder" id="openFolder">打开文件夹</button>
@@ -269,7 +271,7 @@
         <option value=".1">0.1 ×</option>
         <option value=".25">0.25 ×</option>
         <option value="1">1 × 目标</option></select
-      ><button id="library">器件库</button><button id="espOpen">ESP 固件</button><button id="help">使用帮助</button>
+      ><button id="library">器件库</button><button id="espOpen">ESP 固件</button><button id="components">组件管理</button><button id="help">使用帮助</button>
     </footer>
     <input type="file" accept=".zip" id="zipfile" hidden />
     <dialog id="catalogDialog">
@@ -316,6 +318,65 @@
       <div class="row"><input id="espInput" placeholder="发送到 UART0，回车发送" maxlength="256" />
         <button id="espSend">发送</button></div>
       <small id="espState"></small>
+    </dialog>
+    <dialog id="layout" aria-label="PCB 布局编辑器">
+      <div class="layoutTop row">
+        <img src="logo.svg" alt="" width="26" /><strong>布局编辑</strong><span id="layoutName"></span>
+        <i></i><button id="loadLayout">载入布局</button><button id="saveLayout">导出布局</button>
+        <input type="file" id="layoutFile" accept=".json" hidden />
+        <button id="cancelLayout">取消</button><button class="primary" id="applyLayout">应用到三维</button>
+      </div>
+      <div class="layoutBody">
+        <section class="layoutLibrary">
+          <div class="row"><strong>添加元件</strong><i></i><small id="layoutTotal"></small></div>
+          <input type="search" id="layoutQuery" placeholder="搜索型号、名称或封装" aria-label="搜索可放置元件" />
+          <div class="row layoutFilters">
+            <button id="layoutBasic" class="active">常用元件</button><button id="layoutMore">本地库</button>
+          </div>
+          <div id="layoutChoices"></div>
+          <div class="row" id="layoutPages" hidden><button id="layoutPrev">上一页</button><i></i><button id="layoutNext">下一页</button></div>
+        </section>
+        <section class="layoutWork">
+          <div class="row layoutBar">
+            <button id="undoLayout" title="Ctrl + Z">撤销</button><button id="redoLayout" title="Ctrl + Y">重做</button>
+            <i></i><label>网格<select id="layoutGrid">
+              <option value="0">关闭</option><option value="0.1">0.1 mm</option><option value="0.5">0.5 mm</option>
+              <option selected value="1">1 mm</option><option value="1.27">1.27 mm</option><option value="2.54">2.54 mm</option>
+            </select></label>
+            <select id="layoutSide" aria-label="当前放置面"><option value="top">顶层</option><option value="bottom">底层</option></select>
+            <button id="layoutFit">适应板框</button>
+          </div>
+          <div id="layoutStage"><canvas id="layoutCanvas" tabindex="0" aria-label="俯视布局画布"></canvas>
+            <div id="layoutHint" role="status"></div>
+            <div id="layoutZoom"><button id="layoutPlus" aria-label="放大">＋</button><button id="layoutMinus" aria-label="缩小">−</button></div>
+          </div>
+          <div class="row layoutFoot"><span id="layoutCoord"></span><i></i><span>滚轮缩放 · 右键平移 · R 旋转 · Esc 取消</span></div>
+        </section>
+        <section class="layoutInspector">
+          <div class="row"><strong>元件属性</strong><i></i><small id="layoutCount"></small></div>
+          <select id="layoutList" aria-label="已放置元件"></select>
+          <div id="layoutEmpty">
+            <strong>从左侧选择元件</strong>
+            <p>拖入板面或点击放置，拖动可调整位置。坐标原点在板框外包框左下角，单位为毫米。</p>
+            <p>顶视图中底层元件显示为蓝色。原板上的元件和走线已锁定。</p>
+          </div>
+          <div id="layoutProps" hidden>
+            <small id="layoutFP"></small>
+            <div class="layoutFields">
+              <label>位号<input id="layoutRef" maxlength="24" /></label><label>标称值<input id="layoutValue" maxlength="80" /></label>
+              <label>X / mm<input type="number" id="layoutX" step="0.1" /></label><label>Y / mm<input type="number" id="layoutY" step="0.1" /></label>
+            </div>
+            <div class="row layoutActions">
+              <button id="rotateLayout">旋转 90°</button><button id="flipLayout">换面</button>
+              <button id="copyLayout">复制</button><button id="deleteLayout">删除</button>
+            </div>
+            <strong>引脚网络</strong>
+            <small>同名网络在设计网络模式下相连，不生成铜线。</small>
+            <datalist id="layoutNets"></datalist><div id="layoutPins"></div>
+          </div>
+          <small class="layoutNote">应用后在本机保留布局，重置本板仿真。导出 JSON 可配合原板重新载入。原工程只读。</small>
+        </section>
+      </div>
     </dialog>
     <dialog id="modal">
       <div class="row"><strong id="title"></strong><i></i><button id="close">关闭</button></div>

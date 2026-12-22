@@ -137,6 +137,7 @@ export async function arm(o) {
           )
           log += r.stderr + r.stdout
         } catch (e) {
+          if (e.code === 'ENOENT') throw Error('请在「组件管理」安装 ARM 和 AVR 编译器')
           throw Error(log + (e.stderr || e.message).slice(0, 3500))
         }
       }
@@ -208,7 +209,7 @@ export async function arm(o) {
     await fs.access('native/BoardCPU.exe')
     await fs.access('native/unicorn.dll')
   } catch {
-    throw Error('请先运行 install-arm.cmd 安装可选的 STM32 后端')
+    throw Error('请在「组件管理」安装 STM32F103 固件执行组件')
   }
   const c = spawn(path.resolve('native/BoardCPU.exe'), item.kib === 128 ? ['flash.bin', '128'] : ['flash.bin'], {
       cwd: item.dir,

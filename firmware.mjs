@@ -55,6 +55,7 @@ export async function compile(files, hz, dir) {
       log += stderr
       return stdout
     } catch (e) {
+      if (e.code === 'ENOENT') throw Error('请在「组件管理」安装 ARM 和 AVR 编译器')
       throw Error(log + (e.stderr || e.message).slice(0, 5000))
     }
   }

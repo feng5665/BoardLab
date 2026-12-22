@@ -238,6 +238,7 @@ function f103Target(text) {
   return text.match(/STM32F103[CRV][8B](?=(?:T[X0-9]?(?:TR)?)?(?![A-Z0-9]))/)?.[0]
 }
 function detectType(p, text) {
+  if (p.profile?.id?.startsWith('Footprint:')) return 'CATALOG'
   if (p.profile?.id) text = p.profile.id.split(':').at(-1).toUpperCase()
   if (f103Target(text)) return 'F103'
   if (/ATMEGA328P(?!B)/.test(text) && [28, 32].includes(p.pins.length)) return 'AVR'
@@ -280,7 +281,7 @@ export function bind(board, lib = {}) {
     }
     const passive = ['CATALOG', 'F103'].includes(p.shape)
     const staticShape = !['SW','LED','SEG','OLED','LCD','STM_A','STM_B','TFT'].includes(p.shape)
-    p.cad = staticShape ? settings.cad ?? ((passive && p.profile?.model) || p.localCad || '') : ''
+    p.cad = staticShape ? settings.cad ?? (((passive || p.placed) && p.profile?.model) || p.localCad || '') : ''
     for (const [field, value] of Object.entries(cadDefaults(p.cad)))
       p[field] = Number.isFinite(settings[field]) ? settings[field] : value
     p.glb = settings.glb
